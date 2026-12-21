@@ -145,11 +145,18 @@ impl TextSystem {
         text.on_demand_reg_epoch = fonts::on_demand::reg_epoch();
         text.on_demand_fallback_epoch = fonts::on_demand::fallback_epoch();
         text.follow_full_faces();
-        if !text.slot_system_mono[0] || families.0.contains(',') {
-            text.load_installed(families.0);
-        }
-        if !text.slot_system_mono[1] || families.1.contains(',') {
-            text.load_installed(families.1);
+        for (slot, list) in [families.0, families.1].into_iter().enumerate() {
+            if text.slot_system_mono[slot] && !list.contains(',') {
+                continue;
+            }
+            // A later family of a list only draws what the ones before it lack. Behind one of the
+            // app's own families it waits for such a character: looking it up costs milliseconds
+            // of launch on the UI thread and loads the platform's font service.
+            if list.contains(',') && text.leads_with_own_family(list) {
+                text.slots_deferred[slot] = true;
+            } else {
+                text.load_installed(list);
+            }
         }
         text.sync_cjk_fallbacks();
         text.load_slot_fallbacks();
@@ -278,6 +285,7 @@ impl TextSystem {
             feature_cache: Default::default(),
             installed: Default::default(),
             installed_lists: Default::default(),
+            slots_deferred: [false; 2],
             #[cfg(test)]
             installed_list_parses: 0,
             atlas: Atlas::empty(),

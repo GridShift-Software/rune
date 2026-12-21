@@ -280,6 +280,7 @@ impl TextSystem {
         let _warm = crate::profile::TextStageScope::enter(crate::profile::TextStage::Warm);
         self.load_installed(sans);
         self.load_installed(mono);
+        self.slots_deferred = [false; 2];
         self.families = (sans.to_owned(), mono.to_owned());
         (self.sans, self.mono) = slots(sans, mono);
         self.slot_system_mono = [names_system_mono(sans), names_system_mono(mono)];

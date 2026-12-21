@@ -704,6 +704,43 @@ impl TextSystem {
         self.system_mono.as_deref().unwrap_or_default()
     }
 
+    /// Whether the first family `list` names is registered already and draws all of printable
+    /// ASCII, so text in the list draws without the families after it.
+    pub(crate) fn leads_with_own_family(&self, list: &str) -> bool {
+        let Some(crate::fonts::css::FontFamilyName::Named(first)) = super::css_or_named(list).into_iter().next() else {
+            return false;
+        };
+        let Some(id) = self.family_aliases.resolve_id(&self.fonts, &first) else { return false };
+        let regular = crate::fonts::locale::Attributes::new(
+            crate::fonts::locale::FontWidth::NORMAL,
+            crate::fonts::locale::FontStyle::Normal,
+            crate::fonts::locale::FontWeight::new(400.0),
+        );
+        let mut coverage = super::coverage::FamilyCoverage::from_ids([id], regular);
+        (' '..='~').all(|ch| coverage.covers(&self.fonts, ch))
+    }
+
+    /// Loads the installed families the slots left for later (`slots_deferred`) once `text` in
+    /// `family` has a character its loaded families lack.
+    pub(super) fn load_deferred_slots(
+        &mut self,
+        text: &str,
+        family: rune_core::tok::Family,
+        attributes: crate::fonts::locale::Attributes,
+    ) {
+        let mut coverage = super::coverage::FamilyCoverage::from_ids(self.active_family_ids(family, false), attributes);
+        if text.chars().all(|ch| ch.is_ascii() || coverage.covers(&self.fonts, ch)) {
+            return;
+        }
+        let deferred = std::mem::take(&mut self.slots_deferred);
+        let (sans, mono) = self.families.clone();
+        for (list, waits) in [sans, mono].iter().zip(deferred) {
+            if waits {
+                self.load_installed(list);
+            }
+        }
+    }
+
     pub(crate) fn load_installed_maybe_async(&mut self, list: &str, emoji_mode: bool) {
         if !self.allows_system_fonts() || (!emoji_mode && self.installed_lists.contains(list)) { return; }
         #[cfg(test)]
@@ -746,6 +783,29 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
+
+    #[test]
+    fn installed_families_behind_the_apps_own_wait_for_a_character_it_lacks() {
+        let mut ts = TextSystem::new_local(&[], ("Inter, Segoe UI", "Inter"));
+        assert_eq!(ts.slots_deferred, [true, false], "only a list with later families waits");
+        assert_eq!(ts.installed_list_parses, 1, "the one-family list has nothing to wait for");
+
+        let style = rune_core::tok::TextStyle::new(14.0, 400.0);
+        let regular = crate::fonts::locale::Attributes::default();
+        ts.load_deferred_slots("Plain text, 12:45", style.family, regular);
+        assert_eq!(ts.slots_deferred, [true, false], "text the app's family draws loads nothing");
+        assert_eq!(ts.installed_list_parses, 1);
+
+        ts.load_deferred_slots("\u{1200}", style.family, regular);
+        assert_eq!(ts.slots_deferred, [false, false], "a character it lacks loads the rest of the list");
+        assert_eq!(ts.installed_list_parses, 2);
+    }
+
+    #[test]
+    fn a_list_led_by_a_family_the_app_does_not_have_loads_at_once() {
+        let ts = TextSystem::new_local(&[], ("Segoe UI, Inter", "Inter"));
+        assert_eq!(ts.slots_deferred, [false, false]);
+    }
 
     #[test]
     fn failed_async_enqueue_rolls_back_pending_script_and_slot_bits() {
