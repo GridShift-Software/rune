@@ -127,12 +127,16 @@ pub(super) fn query_monitor_work_area(
 
 #[allow(unsafe_code)]
 fn ensure_popup_class(with_drop_shadow: bool) -> Option<*const u16> {
-    static PLAIN: OnceLock<bool> = OnceLock::new();
-    static SHADOW: OnceLock<bool> = OnceLock::new();
+    static PLAIN: OnceLock<Vec<u16>> = OnceLock::new();
+    static SHADOW: OnceLock<Vec<u16>> = OnceLock::new();
+    static PLAIN_DONE: OnceLock<bool> = OnceLock::new();
+    static SHADOW_DONE: OnceLock<bool> = OnceLock::new();
     let (slot, class_name, style) = if with_drop_shadow {
-        (&SHADOW, rune_win32::core::w!("RunePopupSurfaceShadow"), CS_DBLCLKS | CS_DROPSHADOW)
+        let name = SHADOW.get_or_init(|| winit::platform::windows::class_name_wide("RunePopupSurfaceShadow", "PopupShadow"));
+        (&SHADOW_DONE, name.as_ptr(), CS_DBLCLKS | CS_DROPSHADOW)
     } else {
-        (&PLAIN, rune_win32::core::w!("RunePopupSurface"), CS_DBLCLKS)
+        let name = PLAIN.get_or_init(|| winit::platform::windows::class_name_wide("RunePopupSurface", "Popup"));
+        (&PLAIN_DONE, name.as_ptr(), CS_DBLCLKS)
     };
     let registered = *slot.get_or_init(|| {
         // SAFETY: `WNDCLASSEXW` is zero-initialized with `cbSize` set and uses static

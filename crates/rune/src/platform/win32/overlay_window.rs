@@ -32,6 +32,7 @@ struct Input {
     /// so DWM paints live material instead of its flat unfocused fallback.
     backdrop_active: Cell<bool>,
     destroyed: Cell<bool>,
+    message: Option<crate::Win32MessageHook>,
 }
 impl Input {
     fn track(&self) -> bool { self.input.get() == OverlayInput::Regions || self.follow.get().is_active() }
@@ -105,6 +106,11 @@ impl Win32OverlayHook for OverlayHook {
     ) -> LRESULT {
         let hwnd = raw_hwnd as HWND;
         let input = &self.0;
+        if let Some(hook) = input.message
+            && let Some(answer) = hook(raw_hwnd, message, wparam, lparam)
+        {
+            return answer;
+        }
         match message {
             WM_NCHITTEST => {
                 let p = POINT { x: lparam as i16 as i32, y: (lparam >> 16) as i16 as i32 };
@@ -166,7 +172,7 @@ impl OverlayWindow {
         let exclusion = if options.exclude_from_capture {
             if set_hwnd_exclude_from_capture(hwnd, true) { OverlaySupport::Requested } else { OverlaySupport::Failed }
         } else { OverlaySupport::Unknown };
-        let input = Rc::new(Input { hwnd, regions: RefCell::default(), scale: Cell::new(window.scale_factor() as f32), clicks: RefCell::default(), captured: Cell::new(false), visible: Cell::new(false), input: Cell::new(mode), follow: Cell::new(FollowMode::from_options(options)), level: options.level, fading: Cell::new(false), backdrop_active: Cell::new(false), destroyed: Cell::new(false) });
+        let input = Rc::new(Input { hwnd, regions: RefCell::default(), scale: Cell::new(window.scale_factor() as f32), clicks: RefCell::default(), captured: Cell::new(false), visible: Cell::new(false), input: Cell::new(mode), follow: Cell::new(FollowMode::from_options(options)), level: options.level, fading: Cell::new(false), backdrop_active: Cell::new(false), destroyed: Cell::new(false), message: options.win32_message });
         if !window.set_win32_overlay_hook(Some(Rc::new(OverlayHook(Rc::clone(&input))))) {
             return Err("failed to attach Win32OverlayHook".into());
         }
@@ -175,6 +181,7 @@ impl OverlayWindow {
         touch_input::install_hwnd(hwnd);
         Ok(Self { input, observing: false, exclusion, watch: None, wake, keys: options.keys, layered_cpu })
     }
+    pub fn raw_hwnd(&self) -> isize { self.input.hwnd as isize }
     pub fn capture_exclusion(&self) -> OverlaySupport { self.exclusion }
     pub fn set_capture_exclusion(&mut self, exclude: bool) -> OverlaySupport {
         let applied = set_hwnd_exclude_from_capture(self.input.hwnd, exclude);

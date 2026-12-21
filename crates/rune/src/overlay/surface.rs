@@ -453,6 +453,7 @@ impl OverlayCore {
         {
             self.release_cpu();
             self.native.take();
+            self.shared.native_window.store(0, std::sync::atomic::Ordering::Release);
             self.backdrop_tracker = Default::default();
         }
         self.files = Default::default();

@@ -6,6 +6,8 @@ use super::*;
 #[derive(Default)]
 pub(crate) struct SharedCore {
     pub(crate) native: Mutex<(Option<u32>, crate::OverlayCapabilities)>,
+    /// The Windows HWND of the overlay's live native window, 0 while there is none.
+    pub(crate) native_window: std::sync::atomic::AtomicIsize,
     pub(crate) requests: Mutex<Requests>,
     pub(crate) availability: AtomicU8,
     /// Why the platform could not create or show the overlay, while it can't.

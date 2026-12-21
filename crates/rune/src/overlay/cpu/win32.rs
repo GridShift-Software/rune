@@ -168,6 +168,7 @@ impl OverlayCore {
             keys::keys_support(self.options.keys, true),
             crate::OverlaySupport::Supported,
         );
+        self.shared.native_window.store(native.raw_hwnd(), std::sync::atomic::Ordering::Release);
         self.native = Some(native);
         {
             let rt = app.rt_mut();
@@ -220,6 +221,11 @@ impl OverlayCore {
         showing: bool,
         error: String,
     ) {
+        if self.options.cpu_only {
+            self.release_cpu();
+            self.fail(app, format!("its CPU layered setup failed ({error}) and it is CPU only"));
+            return;
+        }
         let msg = format!(
             "overlay {} CPU layered setup failed ({error}); falling back to GPU",
             self.name
@@ -276,7 +282,7 @@ impl OverlayCore {
         let origin = self.origin.map_or_else(|| self.cpu_window_origin(&window), |p| (p.x, p.y));
         let Some(hwnd) = crate::platform::win32::hwnd(&window) else {
             self.fallback_from_cpu_layered(app, event_loop, true, "overlay window has no HWND".into());
-            return false;
+            return !self.cpu_layered_failed;
         };
         let outcome = {
             let Some(cpu) = self.cpu.as_mut() else { return true };
@@ -294,7 +300,7 @@ impl OverlayCore {
             }
             CpuPaintOutcome::SeamFailed { error, .. } => {
                 self.fallback_from_cpu_layered(app, event_loop, true, error);
-                return false;
+                return !self.cpu_layered_failed;
             }
         }
         self.show_window(app, &window, fade);
@@ -378,6 +384,7 @@ impl OverlayCore {
             drop(a11y);
             drop(engine);
             self.native.take();
+            self.shared.native_window.store(0, std::sync::atomic::Ordering::Release);
             self.backdrop_tracker = Default::default();
             drop(window);
             *crate::sync::lock_unpoisoned(&self.shared.surface) = None;

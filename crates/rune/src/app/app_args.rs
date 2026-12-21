@@ -100,6 +100,9 @@ pub fn extra_args() -> &'static [String] {
 /// `run`; the first call wins and later calls are ignored. Override per window with
 /// [`App::app_id`](crate::App::app_id) or [`WindowSpec::app_id`](crate::WindowSpec::app_id).
 ///
+/// On Windows it also names the window classes and hidden helper windows Rune registers
+/// (`{id}.{role}`), so no window of the app carries Rune's name.
+///
 /// Accepts either a static string literal or an owned `String` built at runtime:
 ///
 /// ```no_run
@@ -110,6 +113,10 @@ pub fn extra_args() -> &'static [String] {
 /// ```
 pub fn set_app_id(id: impl Into<String>) {
     set_app_id_in(&APP_ID, id);
+    #[cfg(target_os = "windows")]
+    if let Some(id) = app_id_in(&APP_ID) {
+        winit::platform::windows::set_class_identity(id);
+    }
 }
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]

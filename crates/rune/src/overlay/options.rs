@@ -378,7 +378,17 @@ pub struct OverlayOptions {
     /// hand keyboard focus back to another client while shown; when `false`, no watchdog thread is
     /// spawned.
     pub release_keys_on_stall: bool,
+    /// Windows: sees every message to the overlay's window before Rune does. Returning `Some`
+    /// answers the message and Rune never sees it; `None` passes it on. Ignored elsewhere.
+    pub win32_message: Option<Win32MessageHook>,
+    /// Windows, with `RendererKind::Cpu`: a failed CPU layered setup or first present makes the
+    /// overlay unavailable (`OverlayHandle::failure`) instead of falling back to a GPU device.
+    pub cpu_only: bool,
 }
+
+/// A raw Win32 message hook for an overlay window: `(hwnd, message, wparam, lparam)`, returning
+/// the message's result to answer it or `None` to let Rune handle it.
+pub type Win32MessageHook = fn(isize, u32, usize, isize) -> Option<isize>;
 
 impl Default for OverlayOptions {
     fn default() -> Self {
@@ -395,6 +405,8 @@ impl Default for OverlayOptions {
             inhibit_idle: false,
             inhibit_shortcuts: false,
             release_keys_on_stall: true,
+            win32_message: None,
+            cpu_only: false,
         }
     }
 }

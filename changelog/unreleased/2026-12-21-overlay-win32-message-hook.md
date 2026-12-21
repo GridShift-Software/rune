@@ -1,0 +1,1 @@
+- Add `OverlayOptions::win32_message` (and `OverlaySpec::win32_message`), a raw Win32 message hook that sees every message to an overlay's window before Rune and can answer it, and `OverlayHandle::native_window`, the overlay's HWND on Windows. `OverlayOptions` built as a full literal needs the new field.
