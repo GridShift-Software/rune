@@ -233,7 +233,10 @@ impl OverlayCore {
         true
     }
 
-    /// One-shot fallback from a failed Windows CPU layered setup to the normal GPU overlay path.
+    /// One-shot fallback from a failed Windows CPU layered setup or first present to the normal GPU
+    /// overlay path, or to `Unavailable` for a CPU-only overlay. The failed window is released with
+    /// all its owners, so `native_window` turns `None` and the next window made is announced
+    /// through `on_created` again.
     fn fallback_from_cpu_layered(
         &mut self,
         app: &mut dyn OverlayApp,
@@ -242,7 +245,7 @@ impl OverlayCore {
         error: String,
     ) {
         if self.options.cpu_only {
-            self.release_cpu();
+            self.release();
             self.fail(app, format!("its CPU layered setup failed ({error}) and it is CPU only"));
             return;
         }
@@ -259,7 +262,7 @@ impl OverlayCore {
             &msg,
         );
         self.cpu_layered_failed = true;
-        self.release_cpu();
+        self.release();
         {
             let rt = app.rt_mut();
             rt.set_renderer_kind(RendererKind::Gpu);
