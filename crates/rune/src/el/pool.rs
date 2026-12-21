@@ -91,6 +91,9 @@ const TRIM_KEEP_TEXT_SPECS: usize = 64;
 const TRIM_KEEP_HANDLERS: usize = 64;
 const TRIM_KEEP_STR_BUFS_PER_LEN: usize = 16;
 
+/// Commits a child buffer may sit unused in its bucket before [`end_commit`] frees it.
+const SURPLUS_COMMITS: u8 = 8;
+
 /// Estimated allocation size of one `Rc<TextSpec>` (`RcInner`: strong + weak counters + value).
 const TEXT_SPEC_RC_BYTES: usize =
     std::mem::size_of::<TextSpec>() + 2 * std::mem::size_of::<usize>();
@@ -120,6 +123,10 @@ fn update_bucket_meta(bucket_meta_bytes: &mut usize, old_cap: usize, new_cap: us
 
 struct ElPool {
     children: [Vec<Vec<El>>; 5],
+    /// The fewest buffers each bucket has held since `end_commit` last looked: those at its
+    /// bottom that nothing took.
+    children_low: [usize; 5],
+    commits_since_look: u8,
     children_buf_bytes: usize,
     large_children: [Option<Vec<El>>; MAX_LARGE_CHILDREN_SLOTS],
     large_children_buf_bytes: usize,
@@ -139,6 +146,8 @@ impl ElPool {
     const fn new() -> Self {
         Self {
             children: [const { Vec::new() }; 5],
+            children_low: [0; 5],
+            commits_since_look: 0,
             children_buf_bytes: 0,
             large_children: [const { None }; MAX_LARGE_CHILDREN_SLOTS],
             large_children_buf_bytes: 0,
@@ -245,6 +254,7 @@ impl ElPool {
             .is_some_and(|v| v.capacity() >= min_cap)
         {
             let v = self.children[start].pop()?;
+            self.children_low[start] = self.children_low[start].min(self.children[start].len());
             let buf_bytes = v.capacity().saturating_mul(std::mem::size_of::<El>());
             self.children_buf_bytes = self.children_buf_bytes.saturating_sub(buf_bytes);
             self.sync_gauge();
@@ -257,12 +267,36 @@ impl ElPool {
             && next < self.children.len()
             && let Some(v) = self.children[next].pop()
         {
+            self.children_low[next] = self.children_low[next].min(self.children[next].len());
             let buf_bytes = v.capacity().saturating_mul(std::mem::size_of::<El>());
             self.children_buf_bytes = self.children_buf_bytes.saturating_sub(buf_bytes);
             self.sync_gauge();
             return Some(v);
         }
         None
+    }
+
+    /// Takes out the buffers no build needed through the last [`SURPLUS_COMMITS`] commits.
+    ///
+    /// A container that outgrows its buffer returns it to a larger bucket than the one it takes
+    /// from: five `.child()` calls take a 4-slot buffer and park an 8-slot one. Rebuilt every
+    /// frame, each such container would park one more buffer per frame that nothing ever takes,
+    /// up to `MAX_CHILDREN_POOL_BYTES`.
+    fn take_surplus_children(&mut self) -> Vec<Vec<El>> {
+        self.commits_since_look += 1;
+        if self.commits_since_look < SURPLUS_COMMITS {
+            return Vec::new();
+        }
+        self.commits_since_look = 0;
+        let mut surplus = Vec::new();
+        for (bucket, low) in self.children.iter_mut().zip(&mut self.children_low) {
+            surplus.extend(bucket.drain(..(*low).min(bucket.len())));
+            *low = bucket.len();
+        }
+        let freed: usize = surplus.iter().map(|v| v.capacity().saturating_mul(std::mem::size_of::<El>())).sum();
+        self.children_buf_bytes = self.children_buf_bytes.saturating_sub(freed);
+        self.sync_gauge();
+        surplus
     }
 
     #[inline]
@@ -456,6 +490,15 @@ fn bump_stat(key: &'static std::thread::LocalKey<Cell<u64>>) {
 fn register_rest_hooks_cold() {
     crate::register_thread_rest_hook(clear_pool);
     crate::register_thread_trim_hook(trim_pool);
+}
+
+/// Marks the end of a commit, freeing child buffers that have gone unused for a while.
+pub(crate) fn end_commit() {
+    let surplus = EL_POOL
+        .try_with(|cell| cell.try_borrow_mut().ok().map(|mut pool| pool.take_surplus_children()))
+        .ok()
+        .flatten();
+    drop(surplus);
 }
 
 #[inline]

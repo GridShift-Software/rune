@@ -728,6 +728,7 @@ impl RuntimeCore {
         if COMMITS.get() % 16 == 1 { self.a11y_warn_nameless(); }
         if !pruned { self.prune_text_selection(); }
         self.flush_pending_panic_hook(app);
+        crate::el::pool::end_commit();
         budget.end(self.commit.watch.cause);
     }
 

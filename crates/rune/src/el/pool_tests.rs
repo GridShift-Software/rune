@@ -3,7 +3,7 @@ use std::rc::Rc;
 use super::pool::{
     self, MAX_CHILDREN_POOL_BYTES, MAX_EXACT_STR_BUF_LEN, MAX_LARGE_CHILDREN_POOL_BYTES,
 };
-use super::{Cursor, El, ElKey, Handlers, TextSpec, TextStr, TxHandler, col, row, text};
+use super::{Cursor, El, ElKey, Handlers, TextSpec, TextStr, TxHandler, col, el, row, text};
 use crate::cold::{Cold, SharedBox};
 use crate::runtime::NodeKey;
 use crate::tooling::test_alloc::{ReleaseCheck, allocs, watch_release};
@@ -697,4 +697,27 @@ fn batched_recycle_scratch_reuses_with_zero_allocs_and_drains_on_trim_and_rest()
     assert_eq!(pool::scratch_heap_bytes(), 0, "rest() must shrink TLS scratch to 0");
     assert_eq!(pool::pool_bytes(), 0);
     assert_eq!(pool::pool_gauge_bytes(), 0);
+}
+
+#[test]
+fn containers_that_outgrow_their_buffer_do_not_grow_the_pool_every_commit() {
+    pool::clear_pool();
+    // Five `.child()` calls take a 4-slot buffer and return an 8-slot one.
+    let outgrows = || col().child(el()).child(el()).child(el()).child(el()).child(el());
+    for _ in 0..600 {
+        drop(outgrows());
+        pool::end_commit();
+    }
+    assert!(pool::children_pool_len() <= 9, "ten seconds of frames left {} buffers", pool::children_pool_len());
+}
+
+#[test]
+fn buffers_every_commit_needs_stay_pooled() {
+    pool::clear_pool();
+    let rows = || (0..100).map(|_| row().child(el()).child(el())).collect::<Vec<_>>();
+    for _ in 0..32 {
+        drop(rows());
+        pool::end_commit();
+    }
+    assert_eq!(pool::children_pool_len(), 100, "a rebuild finds every buffer it returned");
 }
