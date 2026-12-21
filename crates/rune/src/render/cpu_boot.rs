@@ -64,6 +64,8 @@ pub mod record;
 #[cfg(feature = "cpu-boot")]
 mod shade;
 #[cfg(feature = "cpu-boot")]
+mod spread;
+#[cfg(feature = "cpu-boot")]
 pub(crate) mod subtree;
 #[cfg(all(
     feature = "cpu-boot",
@@ -467,6 +469,21 @@ impl<'a> Scene<'a> {
             root_index_offset: self.root_index_offset.saturating_add(index_offset),
             origin, in_layer: true, effects_unchanged: self.effects_unchanged,
             cpu_effects: self.cpu_effects, degraded: self.degraded, dither: self.dither,
+        }
+    }
+
+    /// The same frame with `instances` standing in for its own, index for index (`spread`).
+    fn with_instances<'b>(&self, instances: &'b [Instance]) -> Scene<'b>
+    where
+        'a: 'b,
+    {
+        Scene {
+            clear: self.clear,
+            lcd: self.lcd,
+            native_surfaces: self.native_surfaces,
+            root_instances: if self.root_index_offset == 0 { instances } else { self.root_instances },
+            in_layer: self.in_layer,
+            ..self.part_at(instances, self.size, 0, self.origin)
         }
     }
 

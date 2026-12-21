@@ -552,6 +552,10 @@ impl RuntimeCore {
         if a.blend_mode_isolate {
             marker = marker.with_blend_mode(a.own_blend_mode);
         }
+        // Only the CPU painter spreads a layer over its paints; the GPU composites it.
+        if self.host.renderer_kind.is_cpu() && n.vis.fade_each() {
+            marker = marker.with_fade_each(true);
+        }
         let keep_border_round_inside = !a.had_outer_round
             && a.p.blur == 0.0
             && !a.dissolve

@@ -102,8 +102,11 @@ fn is_whole_clip(c: [f32; 4]) -> bool {
     c.iter().all(|v| v.is_finite() && v.fract() == 0.0)
 }
 
+/// The one rectangle that clips as `child_clip` inside `scope_clip` does, for hard clips whose
+/// product of coverages equals it at every pixel centre.
+#[doc(hidden)]
 #[inline]
-fn compose_hard_clip(child_clip: [f32; 4], scope_clip: [f32; 4]) -> Option<[f32; 4]> {
+pub fn compose_hard_clip(child_clip: [f32; 4], scope_clip: [f32; 4]) -> Option<[f32; 4]> {
     if !child_clip.iter().all(|v| v.is_finite()) || !scope_clip.iter().all(|v| v.is_finite()) {
         return None;
     }
@@ -338,7 +341,7 @@ pub fn end_layer(
     if !faded_effect
         && primitives + videos <= 1
         && (primitives + videos == 0 || (scope.border[1] == 0.0 && scope.radii == [0.0; 4]))
-        && scope.params[0] == 0.0
+        && scope.layer_is_plain()
         && scope.params[2] == 0.0
         && (scope.params[3] == 0.0
             || (primitives + videos == 0

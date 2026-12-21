@@ -380,7 +380,14 @@ impl RuntimeCore {
                     next_snap_parent,
                 })
             };
-            let next_hit_opacity = hit_opacity * kids_fade;
+            // Under `El::fade_each` the layer's own record carries the fade. What the subtree
+            // inherits is only whether it leaves anything to see, so each part of it stays as it
+            // was painted while nothing but the fade changes.
+            let (next_opacity, next_hit_opacity) = if effective_opacity > 0.001 && self.tree.nodes[i].vis.fade_each() {
+                (pinh.opacity, self.paint.inh_mod_of(pinh).hit_opacity * kids_fade)
+            } else {
+                (effective_opacity, hit_opacity * kids_fade)
+            };
             let mod_id = if o.to_bits() == 1.0f32.to_bits()
                 && next_hit_opacity.to_bits() == 1.0f32.to_bits()
                 && scale.to_bits() == 1.0f32.to_bits()
@@ -400,7 +407,7 @@ impl RuntimeCore {
                 })
             };
             self.paint.inh_scratch[i] = Inh {
-                opacity: effective_opacity,
+                opacity: next_opacity,
                 dx,
                 dy,
                 rigid: next_rigid,

@@ -459,6 +459,26 @@ impl El {
         self
     }
 
+    /// Whether this element's opacity (`opacity`, `live_opacity`, a presence fade) goes to each
+    /// paint of its subtree, as [`Self::dim`] does, rather than to the finished group, as
+    /// [`Self::layer_opacity`] does: overlapping paints show through each other while it fades.
+    ///
+    /// Only overlays on [`RendererKind::Cpu`](crate::RendererKind) draw it so; everywhere else the
+    /// group fades as one. There, fading a group means drawing it into a target of its own and
+    /// blending that over the window, which for a page costs more than drawing the page. Fading
+    /// each paint costs only the drawing, and the subtree keeps what it painted last while
+    /// nothing but the fade or a whole-pixel move changes. A paint that can't take the fade on
+    /// its own (an effect slot, a backdrop blur, a clip that would need two round corners) leaves
+    /// the group fading as one.
+    pub fn fade_each(mut self, on: bool) -> Self {
+        if on {
+            self.vis.cold_mut().fade_each = true;
+        } else if let Some(r) = self.vis.cold.rare_get_mut_if_some() {
+            r.fade_each = false;
+        }
+        self
+    }
+
     /// Clamps a soft-clip fade width to `[0.0, 65504.0]`, normalizing `NaN` and `-0.0` to `0.0`.
     #[inline]
     fn clamp_clip_fade(w: f32) -> f32 {

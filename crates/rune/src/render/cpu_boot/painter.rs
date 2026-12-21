@@ -15,7 +15,7 @@ use super::image_stamps::ImageStamps;
 #[cfg(test)]
 use super::image_stamps::ImageStampStats;
 use super::pool::Pool;
-use super::{NeedsGpu, Report, Scene, Target, backdrop, damage, fill, raster, scroll};
+use super::{NeedsGpu, Report, Scene, Target, backdrop, damage, fill, raster, scroll, spread};
 
 mod move_tiles;
 mod patch;
@@ -69,6 +69,8 @@ pub struct CpuPainter {
     changed: Vec<u32>,
     marked: Vec<bool>,
     patch_scratch: patch::PatchScratch,
+    /// The frame's instances with per-paint fades spread over them (`spread`); empty otherwise.
+    spread: Vec<crate::render::Instance>,
     spare_bins: Bins,
     bins_scratch: BinsScratch,
     flats: Vec<(u32, damage::Flat)>,
@@ -146,6 +148,7 @@ impl CpuPainter {
             changed: Vec::new(),
             marked: Vec::new(),
             patch_scratch: patch::PatchScratch::default(),
+            spread: Vec::new(),
             spare_bins: Bins::default(),
             bins_scratch: BinsScratch::default(),
             flats: Vec::new(),
@@ -353,7 +356,7 @@ impl CpuPainter {
     /// Paints `scene` into `target`, which holds the frame this painter painted last unless
     /// `forget` was called since.
     pub fn paint(&mut self, scene: &Scene<'_>, target: &mut Target<'_>) -> Result<Painted, NeedsGpu> {
-        self.paint_impl(scene, target, None)
+        self.paint_spread(scene, target, None)
     }
 
     /// Paints `scene` into retained `target`, invoking `hook` in painter order for each visible
@@ -365,7 +368,21 @@ impl CpuPainter {
         hook: &mut CpuEffectHook<'_>,
     ) -> Result<Painted, NeedsGpu> {
         let with_fx = scene.with_cpu_effects(true);
-        self.paint_impl(&with_fx, target, Some(hook))
+        self.paint_spread(&with_fx, target, Some(hook))
+    }
+
+    /// Paints `scene` with the fades that belong to each paint gone into them (`spread`).
+    fn paint_spread(
+        &mut self,
+        scene: &Scene<'_>,
+        target: &mut Target<'_>,
+        effect_hook: Option<&mut CpuEffectHook<'_>>,
+    ) -> Result<Painted, NeedsGpu> {
+        let mut own = std::mem::take(&mut self.spread);
+        if !spread::spread(scene.instances, &mut own) { return self.paint_impl(scene, target, effect_hook); }
+        let painted = self.paint_impl(&scene.with_instances(&own), target, effect_hook);
+        self.spread = own;
+        painted
     }
 
     fn paint_impl(

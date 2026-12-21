@@ -281,6 +281,13 @@ impl Visual {
         }
     }
 
+    /// Whether this element's opacity goes to each paint of its subtree rather than to the
+    /// finished group ([`El::fade_each`](crate::El::fade_each)).
+    #[inline]
+    pub(crate) fn fade_each(&self) -> bool {
+        self.cold.rare_get().is_some_and(|r| r.fade_each)
+    }
+
     /// Whether this element cancels inherited ancestor user scale while preserving its own scale
     /// ([`El::screen_box`](crate::El::screen_box)).
     #[inline]

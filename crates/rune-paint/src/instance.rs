@@ -467,12 +467,12 @@ impl Instance {
             .unwrap_or(BlendMode::Normal)
     }
 
-    /// Attaches a composite [`BlendMode`] to a `Kind::Layer` record, preserving inner `PlusLighter`
-    /// and explicit isolation flags.
+    /// Attaches a composite [`BlendMode`] to a `Kind::Layer` record, preserving inner `PlusLighter`,
+    /// explicit isolation, and per-paint fade flags.
     #[inline]
     pub fn with_blend_mode(mut self, mode: BlendMode) -> Self {
         if matches!(self.kind(), Some(Kind::Layer)) {
-            let preserve = self.layer_flags().unwrap_or(0) & (1 | LAYER_ISOLATE_BIT);
+            let preserve = self.layer_flags().unwrap_or(0) & (1 | LAYER_ISOLATE_BIT | LAYER_EACH_BIT);
             self.params[0] = (preserve | (u32::from(mode.as_u8()) << 1)) as f32;
         }
         self
@@ -503,6 +503,32 @@ impl Instance {
     #[inline]
     pub fn isolated(self) -> Self {
         self.with_isolated(true)
+    }
+
+    /// Whether this `Kind::Layer` record's opacity belongs to each paint it holds rather than to
+    /// the finished layer (`params[0]` bit 9, `El::fade_each`). A renderer that composites layers
+    /// may ignore it.
+    #[inline]
+    pub fn layer_fades_each(&self) -> bool {
+        self.layer_flags().is_some_and(|f| f & LAYER_EACH_BIT != 0)
+    }
+
+    /// Whether this `Kind::Layer` record asks for nothing beyond its opacity and clip: no
+    /// dissolve, blend mode or isolation of its own ([`Self::layer_fades_each`] aside).
+    #[inline]
+    pub fn layer_is_plain(&self) -> bool {
+        self.layer_flags().is_some_and(|f| f & !LAYER_EACH_BIT == 0)
+    }
+
+    /// Sets or clears [`Self::layer_fades_each`] on a `Kind::Layer` record.
+    #[inline]
+    pub fn with_fade_each(mut self, each: bool) -> Self {
+        if matches!(self.kind(), Some(Kind::Layer)) {
+            let flags = self.layer_flags().unwrap_or(0);
+            let next = if each { flags | LAYER_EACH_BIT } else { flags & !LAYER_EACH_BIT };
+            self.params[0] = next as f32;
+        }
+        self
     }
 
     /// Attaches an explicit per-layer `ScrollFade::stops` curve (`fill[0..2]`) to a `Kind::Layer`
@@ -715,6 +741,8 @@ impl Instance {
 const LAYER_BLEND_MODE_MASK: u32 = 0x7F;
 /// Bit 8 of `Kind::Layer` `params[0]` marking explicit offscreen isolation (CSS `isolation: isolate`).
 const LAYER_ISOLATE_BIT: u32 = 1 << 8;
+/// Bit 9 of `Kind::Layer` `params[0]`: the opacity is each paint's, not the finished layer's.
+const LAYER_EACH_BIT: u32 = 1 << 9;
 
 /// Sentinel tag in bits `16..24` of `fill[2]` on `KIND_EFFECT` records carrying a CPU fallback
 /// (`0x00A5_0000..=0x00A5_FFFF < 2^24`, exact in `f32`). Prevents normalized `0.0..=1.0` floats
