@@ -351,7 +351,10 @@ pub(crate) fn ensure_host_services() {
 /// Instanced `wgpu` UI renderer with lazy bounded group layers, partial-damage tracking, and
 /// optional Rune host attachment.
 pub struct Renderer {
-    pub(crate) core: rune_render::RendererCore,
+    /// Boxed: the core is 33 KiB, and every host keeps room for a renderer (a window for two)
+    /// whether it draws on the GPU or not, in its own allocation and in each stack frame that
+    /// moves it.
+    pub(crate) core: Box<rune_render::RendererCore>,
     /// Host GPU instance, adapter, and callback state attached once per renderer setup.
     pub(self) gpu_host: Option<gpu_loss::GpuHost>,
 }

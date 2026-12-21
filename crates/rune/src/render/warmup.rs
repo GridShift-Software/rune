@@ -1,7 +1,9 @@
 //! Making a GPU device ahead of a surface (`warm_gpu`, `prewarm_gpu_with`, `warm_gpu_cache`,
 //! `shutdown_gpu`), wrapping [`rune_render::WarmRenderer`].
 
-pub(crate) use rune_render::WarmRenderer;
+/// Boxed: the slot that keeps one between windows, and every frame that passes its state on,
+/// would otherwise hold several times its 33 KiB, on launches that never make a GPU device too.
+pub(crate) type WarmRenderer = Box<rune_render::WarmRenderer>;
 
 use super::Renderer;
 
@@ -18,7 +20,7 @@ impl Renderer {
     pub(crate) fn from_warm(warm: WarmRenderer) -> Renderer {
         super::ensure_host_services();
         Renderer {
-            core: rune_render::RendererCore::from_warm(warm),
+            core: Box::new(rune_render::RendererCore::from_warm(*warm)),
             gpu_host: None,
         }
     }
@@ -32,7 +34,7 @@ impl Renderer {
     /// Extracts the `Send` core when no native surface renderer has been created.
     #[cfg(not(any(target_os = "macos", target_arch = "wasm32")))]
     pub(super) fn into_warm(self) -> Option<WarmRenderer> {
-        self.core.into_warm()
+        self.core.into_warm().map(Box::new)
     }
 }
 

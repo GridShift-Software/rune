@@ -20,7 +20,8 @@ fn log_shared_window_type_mismatch(expected: &'static str) {
 pub(crate) enum HostRuntime<S: 'static> {
     /// Boxed, so hosts move it as a pointer (`tooling::runtime_for_configured`).
     Owned(Box<Runtime<S>>),
-    Shared(SharedRuntime<S>),
+    /// Boxed too: its tree is 47 KiB, which an owned runtime's host would hold unused.
+    Shared(Box<SharedRuntime<S>>),
     #[doc(hidden)]
     Transitioning,
 }

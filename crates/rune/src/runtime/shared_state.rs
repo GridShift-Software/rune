@@ -353,10 +353,10 @@ impl<S: 'static> SharedRuntime<S> {
         poll: Option<fn(&mut S, f64, &mut Tx) -> bool>,
         on_key: Option<fn(&mut S, &KeyEvent, &mut Tx) -> bool>,
         hooks: RuntimeHooks<S>,
-    ) -> Self {
+    ) -> Box<Self> {
         let rev = shared.revision();
         core.commit.dirty = true;
-        Self {
+        Box::new(Self {
             core: CoreSlot::new(core),
             shared,
             peer,
@@ -364,7 +364,7 @@ impl<S: 'static> SharedRuntime<S> {
             poll,
             on_key,
             hooks: Some(hooks),
-        }
+        })
     }
 
     /// This window's retained tree. Panics while [`Self::with_runtime_temporarily_dyn`] has lent it.
@@ -716,7 +716,7 @@ pub(crate) fn shared_runtime_for_spec<S: 'static>(
     waker: Waker,
     font_smoothing_override: Option<crate::FontSmoothing>,
     respect_user_font_smoothing: bool,
-) -> SharedRuntime<S> {
+) -> Box<SharedRuntime<S>> {
     let defaults = shared.defaults();
     let (core, hooks) = shared_window_parts(
         spec,

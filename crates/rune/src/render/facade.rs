@@ -140,7 +140,7 @@ impl Renderer {
     ) -> Result<Renderer, ShaderError> {
         ensure_host_services();
         Ok(Renderer {
-            core: rune_render::RendererCore::try_new_classified(device, format)?,
+            core: Box::new(rune_render::RendererCore::try_new_classified(device, format)?),
             gpu_host: None,
         })
     }
@@ -151,7 +151,7 @@ impl Renderer {
         format: rune_gpu::TextureFormat,
     ) -> Result<warmup::WarmRenderer, ShaderError> {
         ensure_host_services();
-        rune_render::RendererCore::try_new_warm(device, format)
+        rune_render::RendererCore::try_new_warm(device, format).map(Box::new)
     }
 
     #[doc(hidden)]
@@ -166,7 +166,7 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         ensure_host_services();
         Ok(Renderer {
-            core: rune_render::RendererCore::try_new_classic(device, format)?,
+            core: Box::new(rune_render::RendererCore::try_new_classic(device, format)?),
             gpu_host: None,
         })
     }
@@ -190,7 +190,7 @@ impl Renderer {
         format: rune_gpu::TextureFormat,
     ) -> warmup::WarmRenderer {
         ensure_host_services();
-        rune_render::RendererCore::new_warm(device, format)
+        Box::new(rune_render::RendererCore::new_warm(device, format))
     }
 
     #[cfg(test)]
@@ -201,7 +201,7 @@ impl Renderer {
     ) -> Result<Renderer, ShaderError> {
         ensure_host_services();
         Ok(Renderer {
-            core: rune_render::RendererCore::try_create(device, format, classic)?,
+            core: Box::new(rune_render::RendererCore::try_create(device, format, classic)?),
             gpu_host: None,
         })
     }
