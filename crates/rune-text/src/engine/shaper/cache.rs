@@ -197,8 +197,10 @@ pub(super) struct SmallLru<K, V> {
 }
 
 impl<K, V> SmallLru<K, V> {
+    /// Reserves nothing: a text system may never shape, most shape one or two fonts, and room for
+    /// sixteen of each kind of entry is 42 KiB.
     pub(super) fn new(cap: usize) -> Self {
-        Self { entries: Vec::with_capacity(cap.min(16)), cap, tick: 0 }
+        Self { entries: Vec::new(), cap, tick: 0 }
     }
 
     #[inline]
