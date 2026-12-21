@@ -99,6 +99,8 @@ impl OverlayCore {
         if !self.presence.fading() { self.fit_for_show_in(app, Some(event_loop)); }
         #[cfg(target_os = "windows")]
         if self.wayland_surface != crate::WaylandSurface::SessionLock && self.uses_cpu_layered(app) && self.show_cpu(app, event_loop, fade) { return; }
+        #[cfg(target_os = "windows")]
+        if self.refuses_gpu(app) { return; }
         // Shown again mid fade-out: the window is still up with current pixels, and its motion
         // carries on rather than settling.
         let fading = self.presence.fading();
@@ -197,6 +199,8 @@ impl OverlayCore {
             self.prepare_cpu(app, event_loop, showing);
             return;
         }
+        #[cfg(target_os = "windows")]
+        if self.refuses_gpu(app) { return; }
         let surface = showing || !self.defers_gpu();
         // Only an X11 window waits parked for its surface. A Wayland overlay's window is its
         // surface, and a Windows or macOS one that gives its GPU back is made for each show

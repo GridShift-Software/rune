@@ -294,6 +294,7 @@ impl<T: 'static> crate::overlay::OverlayApp for TestOverlayApp<'_, T> {
     fn run_after_hidden(&mut self) -> bool { false }
     fn drop_after_hidden(&mut self) {}
     fn close_after_hidden(&mut self) {}
+    fn stage_after_presented(&mut self) {}
     fn take_after_presented(&mut self) -> bool { false }
     fn close_after_presented(&mut self) -> bool { false }
     fn take_after_committed(&mut self) -> Vec<u64> { Vec::new() }

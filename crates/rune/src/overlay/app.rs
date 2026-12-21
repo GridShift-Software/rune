@@ -53,7 +53,12 @@ pub(super) trait OverlayApp {
     fn drop_after_hidden(&mut self);
     /// Closes the `after_hidden` queue and drops all pending callbacks unrun.
     fn close_after_hidden(&mut self);
-    /// Moves newly queued `OverlayHandle::after_presented` callbacks into `rt`.
+    /// Sets aside the `OverlayHandle::after_presented` callbacks queued so far. Called right before
+    /// the handle's requests are taken, so every request queued before a staged callback is among
+    /// the ones taken; a callback queued later waits for the next pass with its own requests.
+    fn stage_after_presented(&mut self);
+    /// Moves staged `OverlayHandle::after_presented` callbacks into `rt`, for the next frame to
+    /// claim. Called once the requests taken with them are applied.
     fn take_after_presented(&mut self) -> bool;
     /// Closes the `after_presented` queue and moves any queued callbacks into `rt`.
     fn close_after_presented(&mut self) -> bool;
@@ -191,11 +196,18 @@ impl<T: 'static> Drop for AfterHiddenSlot<T> {
 /// closes the shared queue on drop.
 pub(super) struct AfterPresentedSlot<T: 'static> {
     shared: Arc<Shared<T>>,
+    /// Callbacks whose earlier requests are in the snapshot being applied.
+    staged: Vec<AfterPresented<T>>,
 }
 
 impl<T: 'static> AfterPresentedSlot<T> {
     pub(super) fn new(shared: Arc<Shared<T>>) -> Self {
-        Self { shared }
+        Self { shared, staged: Vec::new() }
+    }
+
+    pub(super) fn stage(&mut self) {
+        let queued = crate::sync::lock_unpoisoned(&self.shared.after_presented).take();
+        self.staged.extend(queued);
     }
 
     fn enqueue_all(rt: &mut RuntimeCore, callbacks: Vec<AfterPresented<T>>) -> bool {
@@ -211,12 +223,12 @@ impl<T: 'static> AfterPresentedSlot<T> {
     }
 
     pub(super) fn take_into(&mut self, rt: &mut RuntimeCore) -> bool {
-        let newly = crate::sync::lock_unpoisoned(&self.shared.after_presented).take();
-        Self::enqueue_all(rt, newly)
+        Self::enqueue_all(rt, std::mem::take(&mut self.staged))
     }
 
     pub(super) fn close_into(&mut self, rt: &mut RuntimeCore) -> bool {
-        let queued = crate::sync::lock_unpoisoned(&self.shared.after_presented).close();
+        let mut queued = std::mem::take(&mut self.staged);
+        queued.extend(crate::sync::lock_unpoisoned(&self.shared.after_presented).close());
         Self::enqueue_all(rt, queued)
     }
 }
@@ -406,6 +418,10 @@ macro_rules! impl_overlay_app {
 
             fn close_after_hidden(&mut self) {
                 self.after_hidden_slot.close();
+            }
+
+            fn stage_after_presented(&mut self) {
+                self.after_presented_slot.stage();
             }
 
             fn take_after_presented(&mut self) -> bool {

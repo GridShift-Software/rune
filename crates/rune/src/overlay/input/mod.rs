@@ -281,6 +281,7 @@ impl OverlayCore {
         }
         self.drag_ends_due(app);
         let mut requests = staged.unwrap_or_else(|| {
+            app.stage_after_presented();
             std::mem::take(&mut *crate::sync::lock_unpoisoned(&self.shared.requests))
         });
         let new_after_hidden = app.take_after_hidden();

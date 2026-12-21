@@ -43,7 +43,7 @@ impl OverlayCore {
             app.has_compositor(),
             self.cpu_layered_failed,
         );
-        if choice == OverlayBackendChoice::GpuCompositorOverride && !self.compositor_override_logged {
+        if choice == OverlayBackendChoice::GpuCompositorOverride && !self.options.cpu_only && !self.compositor_override_logged {
             self.compositor_override_logged = true;
             let msg = format!(
                 "overlay {} requested RendererKind::Cpu together with a Compositor; \
@@ -60,6 +60,26 @@ impl OverlayCore {
             );
         }
         choice.is_cpu_layered()
+    }
+
+    /// A `cpu_only` overlay never gets a GPU backend. When selection did not pick the CPU layered
+    /// path, it reports the overlay unavailable with the reason instead and returns `true`; the
+    /// caller then makes no window, surface or device.
+    pub(in crate::overlay) fn refuses_gpu(&mut self, app: &mut dyn OverlayApp) -> bool {
+        if !self.options.cpu_only {
+            return false;
+        }
+        let reason = if !cfg!(feature = "cpu-boot") {
+            "it is CPU only, and this build has no CPU overlay path (the cpu-boot feature is off)"
+        } else if self.requested_renderer != RendererKind::Cpu {
+            "it is CPU only but asks for RendererKind::Gpu"
+        } else if app.has_compositor() {
+            "it is CPU only but has a Compositor, which draws on the GPU"
+        } else {
+            "it is CPU only and its CPU layered setup failed"
+        };
+        self.fail(app, reason.into());
+        true
     }
 
     pub(in crate::overlay) fn has_cpu(&self) -> bool {
@@ -213,7 +233,10 @@ impl OverlayCore {
         true
     }
 
-    /// One-shot fallback from a failed Windows CPU layered setup to the normal GPU overlay path.
+    /// One-shot fallback from a failed Windows CPU layered setup or first present to the normal GPU
+    /// overlay path, or to `Unavailable` for a CPU-only overlay. The failed window is released with
+    /// all its owners, so `native_window` turns `None` and the next window made is announced
+    /// through `on_created` again.
     fn fallback_from_cpu_layered(
         &mut self,
         app: &mut dyn OverlayApp,
@@ -222,7 +245,7 @@ impl OverlayCore {
         error: String,
     ) {
         if self.options.cpu_only {
-            self.release_cpu();
+            self.release();
             self.fail(app, format!("its CPU layered setup failed ({error}) and it is CPU only"));
             return;
         }
@@ -239,7 +262,7 @@ impl OverlayCore {
             &msg,
         );
         self.cpu_layered_failed = true;
-        self.release_cpu();
+        self.release();
         {
             let rt = app.rt_mut();
             rt.set_renderer_kind(RendererKind::Gpu);
@@ -271,9 +294,10 @@ impl OverlayCore {
         else { self.sync_origin(app.rt_mut(), &window); }
         self.rescale_cpu(app, crate::window::backing_scale(&window));
         if let Some(cpu) = self.cpu.as_mut() { cpu.engine.invalidate_full(); }
+        // This frame already shows every request taken with the show: it claims their callbacks.
+        app.take_after_presented();
         let now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, now, false);
-        app.take_after_presented();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
             self.apply_content_resize_cpu(app, Some(event_loop), next);
         }
@@ -460,7 +484,6 @@ impl OverlayCore {
         self.meter.redraw(true);
         let frame_now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, frame_now, false);
-        app.take_after_presented();
         let _ = app.rt_mut().take_hold_frame();
         self.reset_frame_hold();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {

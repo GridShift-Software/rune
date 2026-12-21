@@ -378,11 +378,21 @@ pub struct OverlayOptions {
     /// hand keyboard focus back to another client while shown; when `false`, no watchdog thread is
     /// spawned.
     pub release_keys_on_stall: bool,
-    /// Windows: sees every message to the overlay's window before Rune does. Returning `Some`
-    /// answers the message and Rune never sees it; `None` passes it on. Ignored elsewhere.
+    /// Windows: sees messages to the overlay's window before Rune's window procedure does.
+    /// Returning `Some` answers the message and Rune never sees it; `None` passes it on. It runs
+    /// after Rune's filters, so it misses any message one of them answers first: messages a
+    /// native pop-up or native view handles for its parent, accessibility messages
+    /// (`WM_GETOBJECT`, focus, activation, setting and theme changes) the accessibility adapter
+    /// answers, `DM_POINTERHITTEST`, and the IME messages (`WM_IME_STARTCOMPOSITION`,
+    /// `WM_IME_COMPOSITION`, `WM_IME_ENDCOMPOSITION`, `WM_IME_NOTIFY`, `WM_IME_REQUEST`,
+    /// `WM_INPUTLANGCHANGE`) while Rune's IME handler takes them. While a native pop-up from the
+    /// overlay is open, it may take the overlay's keyboard and pointer messages first. Ignored
+    /// elsewhere.
     pub win32_message: Option<Win32MessageHook>,
-    /// Windows, with `RendererKind::Cpu`: a failed CPU layered setup or first present makes the
-    /// overlay unavailable (`OverlayHandle::failure`) instead of falling back to a GPU device.
+    /// Windows: the overlay never makes a GPU device, at launch or later. Whatever would give it
+    /// a GPU backend makes it unavailable (`OverlayHandle::failure`, with the reason) instead: a
+    /// build without the `cpu-boot` feature, `RendererKind::Gpu`, a `Compositor`, or a failed CPU
+    /// layered setup or first present.
     pub cpu_only: bool,
 }
 

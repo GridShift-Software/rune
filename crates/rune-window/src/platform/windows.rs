@@ -26,14 +26,58 @@ static KEYBOARD_LAYOUT_WARMER: Mutex<Option<fn(u32)>> = Mutex::new(None);
 
 static CLASS_IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
+/// The most UTF-16 units an identity may hold. A Win32 class name holds at most 256, and the
+/// longest role Rune appends (`.DisplayWatch`, `.PopupShadow`) needs room after it.
+pub const MAX_CLASS_IDENTITY_UNITS: usize = 200;
+
+/// Why an identity cannot name Win32 window classes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassIdentityError {
+    /// Empty, or only whitespace.
+    Empty,
+    /// Holds NUL or another control character, which would cut or corrupt every class name.
+    ControlCharacter,
+    /// Longer than [`MAX_CLASS_IDENTITY_UNITS`] UTF-16 units.
+    TooLong { units: usize },
+}
+
+impl std::fmt::Display for ClassIdentityError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Empty => f.write_str("it is empty"),
+            Self::ControlCharacter => f.write_str("it holds a NUL or control character"),
+            Self::TooLong { units } => {
+                write!(f, "it is {units} UTF-16 units long, over {MAX_CLASS_IDENTITY_UNITS}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ClassIdentityError {}
+
 /// Names the Win32 window classes and hidden helper windows Rune makes in this process after
 /// `identity` (`{identity}.{role}`) instead of Rune's own names. Call before the first window;
-/// the first call wins.
-pub fn set_class_identity(identity: &str) {
+/// the first accepted call wins. An identity a class name cannot hold is refused with the
+/// reason, and Rune's own names stay.
+pub fn set_class_identity(identity: &str) -> Result<(), ClassIdentityError> {
+    let identity = valid_class_identity(identity)?;
+    let _ = CLASS_IDENTITY.set(identity.to_owned());
+    Ok(())
+}
+
+fn valid_class_identity(identity: &str) -> Result<&str, ClassIdentityError> {
     let identity = identity.trim();
-    if !identity.is_empty() {
-        let _ = CLASS_IDENTITY.set(identity.to_owned());
+    if identity.is_empty() {
+        return Err(ClassIdentityError::Empty);
     }
+    if identity.chars().any(char::is_control) {
+        return Err(ClassIdentityError::ControlCharacter);
+    }
+    let units = identity.encode_utf16().count();
+    if units > MAX_CLASS_IDENTITY_UNITS {
+        return Err(ClassIdentityError::TooLong { units });
+    }
+    Ok(identity)
 }
 
 /// The window class name for `role`: `{identity}.{role}` after [`set_class_identity`],

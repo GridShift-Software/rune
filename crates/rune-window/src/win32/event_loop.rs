@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use raw_window_handle::{DisplayHandle, HandleError, RawDisplayHandle, WindowsDisplayHandle};
 use rune_core::time::now;
-use rune_win32::Win32::Foundation::{GetLastError, HWND, WAIT_FAILED};
+use rune_win32::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, WAIT_FAILED};
 use rune_win32::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use rune_win32::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, GetCurrentThreadId, INFINITE,
@@ -458,8 +458,15 @@ pub(super) fn create_event_target_window() -> HWND {
         lpszClassName: class_name.as_ptr(),
         ..Default::default()
     };
-    // SAFETY: registers the thread-event-target window class (idempotent if already registered).
-    unsafe { RegisterClassExW(&wc) };
+    // SAFETY: registers the thread-event-target window class; another event loop thread may have
+    // registered it already, with this same window procedure.
+    let registered = unsafe { RegisterClassExW(&wc) } != 0;
+    // SAFETY: reads this thread's last error right after the registration.
+    let error = if registered { 0 } else { unsafe { GetLastError() } };
+    assert!(
+        registered || error == ERROR_CLASS_ALREADY_EXISTS,
+        "RegisterClassExW failed for Rune thread event target (error {error})"
+    );
 
     let title = crate::platform::windows::class_name_wide("Rune Event Target", "Events");
     // SAFETY: creates the hidden layered helper window owned by this thread.

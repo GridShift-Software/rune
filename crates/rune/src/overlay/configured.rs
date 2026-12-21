@@ -303,8 +303,10 @@ impl<T: 'static> OverlaySpec<T> {
         /// Runs when the system wall clock, time zone, or sleep/wake boundary changes, like
         /// [`App::on_clock_change`](crate::App::on_clock_change).
         on_clock_change(f: fn(&mut T, crate::ClockChangeKind, &mut crate::Tx)) => runtime.on_clock_change;
-        /// Sets [`OverlayOptions::win32_message`]: on Windows, `hook` sees every message to the
-        /// overlay's window before Rune does. Call after [`Self::options`], which replaces it.
+        /// Sets [`OverlayOptions::win32_message`]: on Windows, `hook` sees messages to the
+        /// overlay's window before Rune's window procedure, after Rune's pop-up, accessibility
+        /// and IME filters (see the option for what those take). Call after [`Self::options`],
+        /// which replaces it.
         win32_message(hook: crate::Win32MessageHook) => options.win32_message;
     }
 
@@ -468,8 +470,8 @@ impl<T: 'static> OverlaySpec<T> {
     }
 
     overlay_setters! { @flag
-        /// Sets [`OverlayOptions::cpu_only`]: with `RendererKind::Cpu` on Windows, a CPU setup or
-        /// first-present failure is reported and never falls back to a GPU device. Call after
+        /// Sets [`OverlayOptions::cpu_only`]: on Windows the overlay never makes a GPU device;
+        /// anything that would give it one is reported as unavailable instead. Call after
         /// [`Self::options`], which replaces it.
         cpu_only => options.cpu_only;
         /// Like `App::modifier_keys`: send modifier keys pressed and released on their own

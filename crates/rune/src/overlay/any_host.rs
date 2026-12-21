@@ -143,6 +143,7 @@ impl AnyHost for OverlayHost {
             return false;
         }
         self.core.clear_app_wake();
+        self.app.stage_after_presented();
         self.staged_requests = Some(std::mem::take(
             &mut *crate::sync::lock_unpoisoned(&self.core.shared.requests),
         ));
@@ -688,6 +689,7 @@ impl PendingOverlay for OverlayHost {
     }
     fn needs_gpu_at_launch(&self) -> bool {
         self.opens_at_launch()
+            && !(cfg!(target_os = "windows") && self.core.options.cpu_only)
             && !super::cpu::opens_on_cpu_layered(self.core.requested_renderer, self.app.has_compositor())
     }
     fn into_overlay_host(self: Box<Self>) -> OverlayHost { *self }
