@@ -161,15 +161,47 @@ impl WindowsModifiers {
     }
 }
 
+/// What each physical key gives in one modifier state.
+pub(crate) type KeyTable = Box<[(KeyCode, Key)]>;
+
+/// Modifier states a layout tells apart.
+const MOD_STATES: usize = WindowsModifiers::FLAGS_END.bits() as usize;
+
 pub(crate) struct Layout {
     pub(crate) hkl: u64,
     pub(crate) numlock_on_keys: HashMap<u16, Key>,
     pub(crate) numlock_off_keys: HashMap<u16, Key>,
-    pub(crate) keys: HashMap<WindowsModifiers, HashMap<KeyCode, Key>>,
+    /// One table per modifier state, built the first time a key is pressed in it (about half a
+    /// millisecond): most apps never see most of the sixteen, and an overlay may see none.
+    keys: [OnceLock<KeyTable>; MOD_STATES],
     pub(crate) has_alt_graph: bool,
 }
 
 impl Layout {
+    /// A layout with `tables` for some modifier states and nothing for num lock.
+    #[cfg(test)]
+    pub(crate) fn with_tables(
+        hkl: u64,
+        has_alt_graph: bool,
+        tables: impl IntoIterator<Item = (WindowsModifiers, KeyTable)>,
+    ) -> Self {
+        let keys = [const { OnceLock::new() }; MOD_STATES];
+        for (mods, table) in tables {
+            assert!(keys[usize::from(mods.bits())].set(table).is_ok(), "one table per modifier state");
+        }
+        Self { hkl, numlock_on_keys: HashMap::new(), numlock_off_keys: HashMap::new(), keys, has_alt_graph }
+    }
+
+    fn table(&self, mods: WindowsModifiers) -> &[(KeyCode, Key)] {
+        let Some(slot) = self.keys.get(usize::from(mods.bits())) else { return &[] };
+        slot.get_or_init(|| {
+            alt_graph_table(LayoutCache::prepare_keys(self.hkl, mods, |_, _| {}), self.has_alt_graph)
+        })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn built_tables(&self) -> usize { self.keys.iter().filter(|slot| slot.get().is_some()).count() }
+
     pub(crate) fn get_key(
         &self,
         mods: WindowsModifiers,
@@ -193,14 +225,20 @@ impl Layout {
             return key.clone();
         }
         if let PhysicalKey::Code(code) = physical_key {
-            if let Some(keys) = self.keys.get(&mods) {
-                if let Some(key) = keys.get(code) {
-                    return key.clone();
-                }
+            if let Some((_, key)) = self.table(mods).iter().find(|(held, _)| held == code) {
+                return key.clone();
             }
         }
         Key::Unidentified(native_code)
     }
+}
+
+/// `table` with Right Alt as AltGr when the layout has one.
+fn alt_graph_table(mut table: KeyTable, has_alt_graph: bool) -> KeyTable {
+    if has_alt_graph && let Some((_, key)) = table.iter_mut().find(|(code, _)| *code == KeyCode::AltRight) {
+        *key = Key::Named(NamedKey::AltGraph);
+    }
+    table
 }
 
 #[derive(Default)]
@@ -252,10 +290,10 @@ impl LayoutCache {
             hkl: locale_id,
             numlock_on_keys: HashMap::with_capacity(NUMPAD_VKEYS.len()),
             numlock_off_keys: HashMap::with_capacity(numpad_keycodes().len()),
-            keys: HashMap::new(),
+            keys: [const { OnceLock::new() }; MOD_STATES],
             has_alt_graph: false,
         };
-        let mut key_state = [0u8; 256];
+        let key_state = [0u8; 256];
 
         for vk in 0..256u32 {
             // SAFETY: valid VK, map type, and HKL handle.
@@ -286,67 +324,65 @@ impl LayoutCache {
             }
         }
 
-        let mods_end = WindowsModifiers::FLAGS_END.bits();
-        for mod_bits in 0..mods_end {
-            let mut keys_for_mod = HashMap::new();
-            let mod_state = WindowsModifiers::from_bits_retain(mod_bits);
-            mod_state.apply_to_kbd_state(&mut key_state);
-
-            for vk in 0..256u32 {
-                // SAFETY: valid VK, map type, and HKL handle.
-                let scancode = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, hkl) };
-                if scancode == 0 {
-                    continue;
-                }
-                let PhysicalKey::Code(key_code) = from_win32_scancode(scancode) else { continue };
-                let vkey = vk as u16;
-                let preliminary =
-                    vkey_to_non_char_key(vkey, NativeKey::Windows(vkey), locale_id, false);
-                if !matches!(preliminary, Key::Unidentified(_)) {
-                    keys_for_mod.insert(key_code, preliminary);
-                    continue;
-                }
-                let key = match Self::to_unicode_string(&key_state, vk, scancode, hkl) {
-                    ToUnicodeResult::Str(s) => Key::Character(SmolStr::new(s)),
-                    ToUnicodeResult::Dead(ch) => Key::Dead(ch),
-                    ToUnicodeResult::None => {
-                        if !mod_state.intersects(WindowsModifiers::ALT | WindowsModifiers::CONTROL)
-                            && key_code == KeyCode::NumpadDivide
-                        {
-                            Key::Character(SmolStr::new("/"))
-                        } else {
-                            preliminary
-                        }
-                    }
-                };
-                if !layout.has_alt_graph
-                    && mod_state == (WindowsModifiers::CONTROL | WindowsModifiers::ALT)
-                {
-                    if let Some(simple) = layout.keys.get(&WindowsModifiers::empty()) {
-                        if let (Some(Key::Character(plain)), Key::Character(altgr)) =
-                            (simple.get(&key_code), &key)
-                        {
-                            layout.has_alt_graph = altgr != plain;
-                        }
-                    }
-                }
-                keys_for_mod.insert(key_code, key);
+        let plain = Self::prepare_keys(locale_id, WindowsModifiers::empty(), |_, _| {});
+        // AltGr shows as `Ctrl+Alt` giving another character than no modifier does.
+        let mut has_alt_graph = false;
+        Self::prepare_keys(locale_id, WindowsModifiers::CONTROL | WindowsModifiers::ALT, |code, key| {
+            if let Key::Character(altgr) = key
+                && let Some((_, Key::Character(plain))) = plain.iter().find(|(held, _)| *held == code)
+            {
+                has_alt_graph |= altgr != plain;
             }
-            keys_for_mod.shrink_to_fit();
-            layout.keys.insert(mod_state, keys_for_mod);
-        }
-
-        if layout.has_alt_graph {
-            for mod_bits in 0..mods_end {
-                let mod_state = WindowsModifiers::from_bits_retain(mod_bits);
-                if let Some(keys) = layout.keys.get_mut(&mod_state) {
-                    if let Some(key) = keys.get_mut(&KeyCode::AltRight) {
-                        *key = Key::Named(NamedKey::AltGraph);
-                    }
-                }
+        });
+        layout.has_alt_graph = has_alt_graph;
+        layout.keys[0].set(alt_graph_table(plain, has_alt_graph)).ok();
+        // Where `ToUnicodeEx` can't leave a pending dead key alone, no table may be built between
+        // two key presses: all of them are built now.
+        if !preserves_dead_key_state() {
+            for bits in 0..WindowsModifiers::FLAGS_END.bits() {
+                layout.table(WindowsModifiers::from_bits_retain(bits));
             }
         }
         layout
+    }
+
+    /// The table for one modifier state, passing every key it translates to `each`.
+    fn prepare_keys(locale_id: u64, mods: WindowsModifiers, mut each: impl FnMut(KeyCode, &Key)) -> KeyTable {
+        let hkl = hkl_from_u64(locale_id);
+        let mut key_state = [0u8; 256];
+        mods.apply_to_kbd_state(&mut key_state);
+        let mut keys = HashMap::new();
+        for vk in 0..256u32 {
+            // SAFETY: valid VK, map type, and HKL handle.
+            let scancode = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, hkl) };
+            if scancode == 0 {
+                continue;
+            }
+            let PhysicalKey::Code(key_code) = from_win32_scancode(scancode) else { continue };
+            let vkey = vk as u16;
+            let preliminary =
+                vkey_to_non_char_key(vkey, NativeKey::Windows(vkey), locale_id, false);
+            if !matches!(preliminary, Key::Unidentified(_)) {
+                keys.insert(key_code, preliminary);
+                continue;
+            }
+            let key = match Self::to_unicode_string(&key_state, vk, scancode, hkl) {
+                ToUnicodeResult::Str(s) => Key::Character(SmolStr::new(s)),
+                ToUnicodeResult::Dead(ch) => Key::Dead(ch),
+                ToUnicodeResult::None => {
+                    if !mods.intersects(WindowsModifiers::ALT | WindowsModifiers::CONTROL)
+                        && key_code == KeyCode::NumpadDivide
+                    {
+                        Key::Character(SmolStr::new("/"))
+                    } else {
+                        preliminary
+                    }
+                }
+            };
+            each(key_code, &key);
+            keys.insert(key_code, key);
+        }
+        keys.into_iter().collect()
     }
 
     pub(super) fn to_unicode_string(

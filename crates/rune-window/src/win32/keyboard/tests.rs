@@ -2,7 +2,6 @@
 //! synthetic focus modifier ordering, AltGr effective-Control handling, and `ToUnicodeEx` dead-key
 //! decoding with `wFlags = 0x4`.
 
-use std::collections::HashMap;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::Arc;
@@ -24,7 +23,7 @@ use crate::keyboard::scancode::from_win32_scancode;
 use crate::keyboard::{Key, KeyCode, NamedKey, NativeKeyCode, PhysicalKey, SmolStr};
 
 use super::layout::{
-    Layout, LayoutCache, ToUnicodeResult, WindowsModifiers, decode_dead_key, hkl_from_u64,
+    KeyTable, Layout, LayoutCache, ToUnicodeResult, WindowsModifiers, decode_dead_key, hkl_from_u64,
     preserves_dead_key_state, preserves_dead_key_state_for,
 };
 use super::super::encode_wide;
@@ -34,20 +33,32 @@ use super::super::wndproc::ProcResult;
 use super::{KeyEventBuilder, effective_ctrl};
 
 fn synthetic_layout(hkl: u64, has_alt_graph: bool) -> Arc<Layout> {
-    let mut plain = HashMap::new();
-    plain.insert(KeyCode::KeyA, Key::Character(SmolStr::new("a")));
-    let mut ctrl_alt = HashMap::new();
-    ctrl_alt.insert(KeyCode::KeyA, Key::Character(SmolStr::new("x")));
-    let mut keys = HashMap::new();
-    keys.insert(WindowsModifiers::empty(), plain);
-    keys.insert(WindowsModifiers::CONTROL | WindowsModifiers::ALT, ctrl_alt);
-    Arc::new(Layout {
+    let only_a = |gives: &str| -> KeyTable { Box::from([(KeyCode::KeyA, Key::Character(SmolStr::new(gives)))]) };
+    Arc::new(Layout::with_tables(
         hkl,
-        numlock_on_keys: HashMap::new(),
-        numlock_off_keys: HashMap::new(),
-        keys,
         has_alt_graph,
-    })
+        [
+            (WindowsModifiers::empty(), only_a("a")),
+            (WindowsModifiers::CONTROL | WindowsModifiers::ALT, only_a("x")),
+        ],
+    ))
+}
+
+#[test]
+fn a_layout_builds_a_modifier_table_when_a_key_first_needs_it() {
+    let hkl = LayoutCache::current_layout().hkl;
+    let layout = LayoutCache::prepare_layout(hkl);
+    let eager = !preserves_dead_key_state();
+    assert_eq!(layout.built_tables(), if eager { 16 } else { 1 });
+    // SAFETY: queries the extended scancode for `VK_A` on the active layout.
+    let scancode = unsafe { MapVirtualKeyExW(u32::from(VK_A), MAPVK_VK_TO_VSC_EX, hkl_from_u64(hkl)) };
+    let key_a = from_win32_scancode(scancode);
+    let plain = layout.get_key(WindowsModifiers::empty(), false, VK_A, &key_a);
+    let shifted = layout.get_key(WindowsModifiers::SHIFT, false, VK_A, &key_a);
+    assert_ne!(plain, shifted, "Shift changes the letter");
+    assert_eq!(layout.built_tables(), if eager { 16 } else { 2 });
+    layout.get_key(WindowsModifiers::SHIFT, false, VK_A, &key_a);
+    assert_eq!(layout.built_tables(), if eager { 16 } else { 2 }, "a built table is kept");
 }
 
 struct StandaloneHwnd(isize);
