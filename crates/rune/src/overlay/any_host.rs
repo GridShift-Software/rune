@@ -686,6 +686,10 @@ impl PendingOverlay for OverlayHost {
                 Some(super::requests::Visibility::Show(_))
             )
     }
+    fn needs_gpu_at_launch(&self) -> bool {
+        self.opens_at_launch()
+            && !super::cpu::opens_on_cpu_layered(self.core.requested_renderer, self.app.has_compositor())
+    }
     fn into_overlay_host(self: Box<Self>) -> OverlayHost { *self }
     #[cfg(test)]
     fn font_smoothing(&self) -> crate::FontSmoothing {

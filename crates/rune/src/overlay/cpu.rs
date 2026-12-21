@@ -122,6 +122,14 @@ pub(crate) const fn select_overlay_backend(
     }
 }
 
+/// Whether an overlay requesting `requested` presents through the Windows CPU layered path when
+/// it first opens, before any layered setup has had a chance to fail. Launch uses this to skip the
+/// GPU prewarm for overlays that never create a device.
+pub(crate) fn opens_on_cpu_layered(requested: RendererKind, has_compositor: bool) -> bool {
+    let requested = if cfg!(feature = "cpu-boot") { requested } else { RendererKind::Gpu };
+    select_overlay_backend(OverlayTarget::current(), requested, has_compositor, false).is_cpu_layered()
+}
+
 /// How a permanent CPU overlay reacts when `CpuPainter` reports `NeedsGpu`.
 ///
 /// Unlike opaque-window `CpuFirst`, a CPU overlay never silently hands over to the GPU (which

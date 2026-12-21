@@ -196,6 +196,23 @@ fn launch_config_skips_prewarm_and_warm_launch_for_windowless_and_accessory_apps
     );
     let warm_overlay_cfg = LaunchConfig::for_app(&warm_overlay);
     assert!(warm_overlay_cfg.prewarm && warm_overlay_cfg.opens_at_launch);
+
+    // A CPU overlay shown at launch opens at launch, but only prewarms the GPU off the Windows CPU
+    // layered path (other platforms present it on the GPU).
+    let mut cpu_overlay = App::new(spec()).windowless();
+    let cpu_hud = cpu_overlay.overlay(
+        crate::OverlaySpec::new("hud", (100.0, 40.0), |_: &(), _| crate::el()).renderer(crate::RendererKind::Cpu),
+        (),
+    );
+    cpu_hud.show();
+    let cpu_overlay_cfg = LaunchConfig::for_app(&cpu_overlay);
+    assert!(cpu_overlay_cfg.opens_at_launch);
+    assert_eq!(cpu_overlay_cfg.prewarm, !(cfg!(target_os = "windows") && cfg!(feature = "cpu-boot")));
+
+    // A GPU overlay beside it still prewarms.
+    let gpu_hud = cpu_overlay.overlay(crate::OverlaySpec::new("gpu", (100.0, 40.0), |_: &(), _| crate::el()), ());
+    gpu_hud.show();
+    assert!(LaunchConfig::for_app(&cpu_overlay).prewarm);
 }
 
 #[cfg(not(target_arch = "wasm32"))]

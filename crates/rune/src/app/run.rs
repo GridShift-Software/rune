@@ -246,6 +246,20 @@ impl<S: 'static> App<S> {
             || has_launch_overlay
     }
 
+    /// Whether a surface that opens at launch needs a GPU device. CPU layered overlays never do,
+    /// so an app whose only launch surfaces are CPU overlays skips the launch GPU prewarm.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
+    pub(crate) fn needs_gpu_at_launch(&self) -> bool {
+        #[cfg(not(any(target_os = "ios", target_os = "android")))]
+        let has_gpu_overlay = self.overlays.iter().any(|o| o.needs_gpu_at_launch());
+        #[cfg(any(target_os = "ios", target_os = "android"))]
+        let has_gpu_overlay = false;
+        self.open
+            || self.windows.iter().any(crate::AnyWindowSpec::opens_at_launch)
+            || has_gpu_overlay
+    }
+
     /// Closing the window, or a failed window creation, keeps the app and event loop running
     /// until `AppHandle::quit` or `Tx::quit` (for tray apps and apps that retry on `window_error`).
     pub fn keep_running(mut self) -> Self {

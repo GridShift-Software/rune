@@ -47,7 +47,7 @@ impl LaunchConfig {
             accessory: app.accessory,
             open_inactive: app.open_inactive,
             single_instance_dbus: app.single_instance_dbus,
-            prewarm: app.gpu.is_none() && opens_at_launch,
+            prewarm: app.gpu.is_none() && app.needs_gpu_at_launch(),
             opens_at_launch,
             cpu_first: app.cpu_first,
             fonts: app.spec.fonts,
