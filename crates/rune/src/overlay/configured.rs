@@ -468,6 +468,10 @@ impl<T: 'static> OverlaySpec<T> {
     }
 
     overlay_setters! { @flag
+        /// Sets [`OverlayOptions::cpu_only`]: with `RendererKind::Cpu` on Windows, a CPU setup or
+        /// first-present failure is reported and never falls back to a GPU device. Call after
+        /// [`Self::options`], which replaces it.
+        cpu_only => options.cpu_only;
         /// Like `App::modifier_keys`: send modifier keys pressed and released on their own
         /// (`Key::Modifier`) to `on_key` and the focused input. Off by default.
         modifier_keys => runtime.modifier_keys;

@@ -155,6 +155,17 @@ fn overlay_spec_renderer_defaults_to_gpu_and_builder_sets_cpu() {
 }
 
 #[test]
+fn cpu_only_is_off_by_default_and_the_builder_turns_it_on() {
+    let default_cfg: OverlaySpec<()> = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el());
+    assert!(!default_cfg.options.cpu_only);
+    let strict = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el())
+        .options(OverlayOptions::default())
+        .renderer(RendererKind::Cpu)
+        .cpu_only();
+    assert!(strict.options.cpu_only);
+}
+
+#[test]
 fn default_gpu_overlay_makes_zero_layered_setup_and_leaves_core_gpu_path_unchanged() {
     let spec = crate::tooling::AppSpec::new("host", (300.0, 200.0), || (), |_, _| el());
     let (overlay, handle) = crate::overlay::app::Overlay::new(

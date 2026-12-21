@@ -381,6 +381,9 @@ pub struct OverlayOptions {
     /// Windows: sees every message to the overlay's window before Rune does. Returning `Some`
     /// answers the message and Rune never sees it; `None` passes it on. Ignored elsewhere.
     pub win32_message: Option<Win32MessageHook>,
+    /// Windows, with `RendererKind::Cpu`: a failed CPU layered setup or first present makes the
+    /// overlay unavailable (`OverlayHandle::failure`) instead of falling back to a GPU device.
+    pub cpu_only: bool,
 }
 
 /// A raw Win32 message hook for an overlay window: `(hwnd, message, wparam, lparam)`, returning
@@ -403,6 +406,7 @@ impl Default for OverlayOptions {
             inhibit_shortcuts: false,
             release_keys_on_stall: true,
             win32_message: None,
+            cpu_only: false,
         }
     }
 }

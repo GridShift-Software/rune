@@ -1,0 +1,1 @@
+- Add `OverlayOptions::cpu_only` (and `OverlaySpec::cpu_only`): with `RendererKind::Cpu` on Windows, a failed CPU layered setup or first present makes the overlay unavailable with the reason in `OverlayHandle::failure` instead of falling back to a GPU device. `OverlayOptions` built as a full literal needs the new field.
