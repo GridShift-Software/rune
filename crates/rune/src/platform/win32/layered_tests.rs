@@ -183,6 +183,8 @@ fn layered_size_is_bounded_and_oversized_surface_shrinks() {
     assert!(should_shrink_surface((3840, 2160), (320, 220)));
     // Small resizes keep the buffer resident without thrashing.
     assert!(!should_shrink_surface((400, 300), (320, 220)));
+    assert!(should_shrink_surface((600, 210), (220, 32)));
+    assert!(!should_shrink_surface((120, 100), (20, 20)));
 }
 
 #[test]

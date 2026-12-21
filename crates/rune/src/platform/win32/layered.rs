@@ -35,8 +35,10 @@ pub(crate) const WS_EX_NOACTIVATE: u32 = 0x0800_0000;
 pub(crate) const MAX_LAYERED_DIM: u32 = 8192;
 /// Maximum decoded BGRA byte size of a single CPU overlay DIB section (128 MiB; covers dual-4K).
 pub(crate) const MAX_LAYERED_BYTES: usize = 128 * 1024 * 1024;
-/// Minimum byte size above which a 4x+ oversized DIB is shrunk on resize.
-const SHRINK_THRESHOLD_BYTES: usize = 1024 * 1024;
+/// Minimum byte size above which a 4x+ oversized DIB is shrunk on resize. Low enough that a small
+/// overlay that collapses (a 600x210 panel back to a 220x32 notch, 504 KB to 28 KB) gives the
+/// open-size bitmap back; the 4x ratio still keeps small size changes from reallocating.
+const SHRINK_THRESHOLD_BYTES: usize = 64 * 1024;
 
 #[cfg(target_os = "windows")]
 const _: () = {
