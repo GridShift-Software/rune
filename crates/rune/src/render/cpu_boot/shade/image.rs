@@ -86,12 +86,7 @@ pub(super) fn decode_texel_bytes(
         return [enc(r), enc(g), enc(b), a];
     }
     if !premultiplied {
-        return [
-            (c[0] as f32 / 255.0) * a,
-            (c[1] as f32 / 255.0) * a,
-            (c[2] as f32 / 255.0) * a,
-            a,
-        ];
+        return straight(c);
     }
     if c[3] == 255 {
         return [
@@ -103,6 +98,31 @@ pub(super) fn decode_texel_bytes(
     }
     let e = |v: u8| crate::color::srgb_encode((decoded[v as usize] / a).clamp(0.0, 1.0)) * a;
     [e(c[0]), e(c[1]), e(c[2]), a]
+}
+
+/// A straight-alpha texel premultiplied: each byte over 255, the colours times the alpha.
+#[inline(always)]
+#[allow(unsafe_code)]
+fn straight(c: [u8; 4]) -> [f32; 4] {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: SSE2 is part of x86-64, and `out` holds four floats.
+    unsafe {
+        use std::arch::x86_64::*;
+        let mut out = [0.0f32; 4];
+        let zero = _mm_setzero_si128();
+        let bytes = _mm_unpacklo_epi8(_mm_cvtsi32_si128(i32::from_ne_bytes(c)), zero);
+        let v = _mm_div_ps(_mm_cvtepi32_ps(_mm_unpacklo_epi16(bytes, zero)), _mm_set1_ps(255.0));
+        let rgb = _mm_mul_ps(v, _mm_shuffle_ps::<0b11_11_11_11>(v, v));
+        // The alpha itself goes back in the last place.
+        let ba = _mm_unpackhi_ps(rgb, v);
+        _mm_storeu_ps(out.as_mut_ptr(), _mm_shuffle_ps::<0b11_00_01_00>(rgb, ba));
+        out
+    }
+    #[cfg(not(target_arch = "x86_64"))]
+    {
+        let a = c[3] as f32 / 255.0;
+        [(c[0] as f32 / 255.0) * a, (c[1] as f32 / 255.0) * a, (c[2] as f32 / 255.0) * a, a]
+    }
 }
 
 /// Each byte's sRGB decode (what an `Rgba8UnormSrgb` texel reads as) and its encode back.

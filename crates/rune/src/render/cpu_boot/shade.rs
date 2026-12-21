@@ -11,7 +11,7 @@ pub(super) use clip::Clip;
 #[cfg(test)]
 pub(super) use image::image;
 pub(super) use image_sample::{
-    ImageRow, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra,
+    ImageRow, ImageRows, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra,
 };
 #[cfg(test)]
 pub(super) use shadow::shadow_cov;
@@ -26,11 +26,39 @@ fn clamp01(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
 }
 
+/// `a × (1 − t) + b × t` in each channel. Every texel of a scaled image and every pixel of a
+/// gradient takes one, so it is spelled out for builds that optimise for size, where the plain
+/// form is a call per channel.
+#[inline(always)]
+#[allow(unsafe_code)]
 fn mix4(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: SSE is part of x86-64, and each array holds four floats.
+    unsafe {
+        use std::arch::x86_64::*;
+        let mut out = [0.0f32; 4];
+        let a = _mm_mul_ps(_mm_loadu_ps(a.as_ptr()), _mm_set1_ps(1.0 - t));
+        let b = _mm_mul_ps(_mm_loadu_ps(b.as_ptr()), _mm_set1_ps(t));
+        _mm_storeu_ps(out.as_mut_ptr(), _mm_add_ps(a, b));
+        out
+    }
+    #[cfg(not(target_arch = "x86_64"))]
     std::array::from_fn(|c| a[c] * (1.0 - t) + b[c] * t)
 }
 
+/// `a × k`, spelled out as [`mix4`] is.
+#[inline(always)]
+#[allow(unsafe_code)]
 fn scale4(a: [f32; 4], k: f32) -> [f32; 4] {
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: SSE is part of x86-64, and each array holds four floats.
+    unsafe {
+        use std::arch::x86_64::*;
+        let mut out = [0.0f32; 4];
+        _mm_storeu_ps(out.as_mut_ptr(), _mm_mul_ps(_mm_loadu_ps(a.as_ptr()), _mm_set1_ps(k)));
+        out
+    }
+    #[cfg(not(target_arch = "x86_64"))]
     a.map(|v| v * k)
 }
 

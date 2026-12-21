@@ -3,12 +3,26 @@
 //! Display P3, and scratch layers.
 
 use super::Painter;
-use super::segments::row_segments;
+use super::segments::{Segment, centres, row_segments};
+use super::super::bin::{Solid, TILE_W, intersect};
 use super::super::blend;
 use super::super::shade::{
-    Clip, ImageRow, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra,
+    Clip, ImageRow, ImageRows, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra,
 };
 use crate::render::Instance;
+
+/// The pixels of row `py` the image covers whole, and those it covers at all, with round corners
+/// followed along their arcs (`seg.solid` leaves a corner's square out for all of its rows).
+#[inline]
+fn row_cover(interior: Option<&Solid>, outline: &Solid, seg: &Segment, py: f32, r: [u32; 4]) -> ((u32, u32), (u32, u32)) {
+    match interior {
+        Some(s) if outline.bends(py) => (
+            centres(intersect(s.row(py), seg.whole), r[0], r[2]),
+            centres(outline.touched(py, 0.5), r[0], r[2]),
+        ),
+        _ => (seg.solid, (r[0], r[2])),
+    }
+}
 
 impl Painter<'_, '_> {
     /// A `KIND_IMAGE` from its image page.
@@ -20,7 +34,8 @@ impl Painter<'_, '_> {
         let Some(prep) = PreparedImage::new(i, page) else {
             return;
         };
-        let segs = self.segments(r, prep.interior(), clip);
+        let (interior, outline) = (prep.interior(), prep.outline());
+        let segs = self.segments(r, interior, clip);
         if self.depth == 0
             && let Some(d1) = prep.direct_1to1()
         {
@@ -31,9 +46,12 @@ impl Painter<'_, '_> {
                     continue;
                 }
                 let whole = seg.whole;
-                let (ia, ib) = if row_alpha == 1.0 { seg.solid } else { (r[2], r[2]) };
+                let (inside, touched) = row_cover(interior.as_ref(), &outline, seg, py, r);
+                let (ia, ib) = if row_alpha == 1.0 { inside } else { (r[2], r[2]) };
                 let mut edge_row: Option<Option<ImageRow<'_>>> = None;
                 for (va, vb) in seg.vis.iter() {
+                    let (va, vb) = (va.max(touched.0), vb.min(touched.1));
+                    if vb <= va { continue; }
                     let left_end = ia.clamp(va, vb);
                     if va < left_end {
                         let row = *edge_row.get_or_insert_with(|| prep.prepare_row(y));
@@ -70,6 +88,8 @@ impl Painter<'_, '_> {
             self.segs = segs;
             return;
         }
+        let mut rows = ImageRows::new(&prep, r[0], r[2]);
+        let mut sampled = [[0.0f32; 4]; TILE_W as usize];
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             let py = y as f32 + 0.5;
             let row_alpha = seg.row_alpha(clip, py);
@@ -79,21 +99,31 @@ impl Painter<'_, '_> {
             let Some(row) = prep.prepare_row(y) else {
                 continue;
             };
-            let (whole, (ia, ib)) = (seg.whole, seg.solid);
+            let whole = seg.whole;
+            let ((ia, ib), touched) = row_cover(interior.as_ref(), &outline, seg, py, r);
+            let mut taken = false;
             for (va, vb) in seg.vis.iter() {
+                let (va, vb) = (va.max(touched.0), vb.min(touched.1));
+                if vb <= va { continue; }
                 let left_end = ia.clamp(va, vb);
                 if va < left_end {
                     self.image_edge_run(&prep, &row, clip, whole, row_alpha, y, py, va..left_end);
                 }
                 let mid_a = ia.max(va);
                 let mid_b = ib.min(vb);
-                for x in mid_a..mid_b {
-                    let c = row.sample_interior(&prep, x as f32 + 0.5);
-                    if c == [0.0; 4] {
-                        continue;
+                if mid_b > mid_a {
+                    if !std::mem::replace(&mut taken, true) { rows.sample(&prep, &row, &mut sampled); }
+                    let src = &sampled[(mid_a - r[0]) as usize..(mid_b - r[0]) as usize];
+                    self.stats.shaded_px += u64::from(mid_b - mid_a);
+                    if self.depth == 0 {
+                        blend::composite_row_by(self.surface.row(mid_a, y, mid_b - mid_a), src, row_alpha);
+                    } else {
+                        for (x, c) in (mid_a..mid_b).zip(src) {
+                            if *c != [0.0; 4] {
+                                self.put(x, y, if row_alpha == 1.0 { *c } else { c.map(|v| v * row_alpha) });
+                            }
+                        }
                     }
-                    self.stats.shaded_px += 1;
-                    self.put(x, y, if row_alpha == 1.0 { c } else { c.map(|v| v * row_alpha) });
                 }
                 let right_start = ib.clamp(va, vb);
                 if right_start < vb {

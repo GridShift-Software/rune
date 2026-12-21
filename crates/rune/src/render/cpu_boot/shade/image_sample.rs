@@ -6,7 +6,7 @@
 //! bit-for-bit equivalence with [`super::image`].
 
 use super::image::{decode_texel_bytes, image_gamut_from_flags, srgb_tables, wrap_texel};
-use super::super::bin::Solid;
+use super::super::bin::{Solid, TILE_W};
 use super::{clamp01, mix4, scale4, sd_rounded};
 use crate::render::Instance;
 use crate::render::instance::shader_consts;
@@ -219,6 +219,17 @@ impl<'p> PreparedImage<'p> {
         self.interior
     }
 
+    /// The box the image fills, with its own corners; without them for a tint that isn't finite,
+    /// which isn't clear at no coverage.
+    #[inline]
+    pub(in crate::render::cpu_boot) fn outline(&self) -> Solid {
+        Solid {
+            edges: [self.rect[0], self.rect[1], self.rect[0] + self.rect[2], self.rect[1] + self.rect[3]],
+            radii: if self.fill_finite { self.radii } else { [0.0; 4] },
+            inset: 0.0,
+        }
+    }
+
     /// Tightly packed RGBA8 source bytes for interior span `x0..x1` on row `y` of a verified
     /// `Direct1to1` instance.
     #[inline]
@@ -353,92 +364,73 @@ impl<'p> PreparedImage<'p> {
     }
 }
 
-impl<'p> ImageRow<'p> {
-    #[inline]
-    fn sample_texel(&self, prep: &PreparedImage<'p>, px: f32) -> [f32; 4] {
-        if prep.wrap <= 1 {
-            let uv_x = (px - prep.rect[0]) * prep.uv[2] / prep.rect[2];
-            if !uv_x.is_finite() {
-                return [0.0; 4];
-            }
-            if prep.nearest_at_centres {
-                let tx = prep
-                    .lo[0]
-                    .saturating_add(uv_x.floor() as i32)
-                    .clamp(prep.lo[0], prep.hi[0]);
-                return prep.texel_from_row(self.row0, tx);
+impl PreparedImage<'_> {
+    /// The source columns pixel centre `px` lies between, as the shader maps it: clamped to the
+    /// crop, or wrapped by the image's own tiling.
+    fn column(&self, px: f32) -> Column {
+        let (lo, hi) = (self.lo[0], self.hi[0]);
+        if self.wrap <= 1 {
+            let uv_x = (px - self.rect[0]) * self.uv[2] / self.rect[2];
+            if !uv_x.is_finite() { return None; }
+            if self.nearest_at_centres {
+                let tx = lo.saturating_add(uv_x.floor() as i32).clamp(lo, hi);
+                return Some((tx, tx, 0.0));
             }
             let local_x = uv_x - 0.5;
             let base_x = local_x.floor();
-            let fx = local_x - base_x;
-            let bx = prep.lo[0].saturating_add(base_x as i32);
-            let tx0 = bx.clamp(prep.lo[0], prep.hi[0]);
-            let tx1 = bx.saturating_add(1).clamp(prep.lo[0], prep.hi[0]);
-            let top = mix4(
-                prep.texel_from_row(self.row0, tx0),
-                prep.texel_from_row(self.row0, tx1),
-                fx,
-            );
-            let bottom = mix4(
-                prep.texel_from_row(self.row1, tx0),
-                prep.texel_from_row(self.row1, tx1),
-                fx,
-            );
-            return mix4(top, bottom, self.fy);
+            let bx = lo.saturating_add(base_x as i32);
+            return Some((bx.clamp(lo, hi), bx.saturating_add(1).clamp(lo, hi), local_x - base_x));
         }
-        let mut uv_x = (px - prep.border[0]) * prep.uv[2] / prep.border[2];
-        if !uv_x.is_finite() {
-            return [0.0; 4];
-        }
-        if prep.wrap == shader_consts::IMAGE_WRAP_EXTEND {
-            uv_x = uv_x.clamp(-1.0, prep.dim[0] as f32 + 1.0);
+        let mut uv_x = (px - self.border[0]) * self.uv[2] / self.border[2];
+        if !uv_x.is_finite() { return None; }
+        if self.wrap == shader_consts::IMAGE_WRAP_EXTEND {
+            uv_x = uv_x.clamp(-1.0, self.dim[0] as f32 + 1.0);
         } else if uv_x.abs() > 1_048_576.0 {
-            uv_x -= prep.period[0] * (uv_x / prep.period[0]).floor();
+            uv_x -= self.period[0] * (uv_x / self.period[0]).floor();
         }
-        if prep.nearest_at_centres {
-            let bx = uv_x.floor() as i32;
-            let tx = prep.lo[0] + wrap_texel(bx, prep.dim[0], prep.wrap);
-            return prep.texel_from_row(self.row0, tx);
+        if self.nearest_at_centres {
+            let tx = lo + wrap_texel(uv_x.floor() as i32, self.dim[0], self.wrap);
+            return Some((tx, tx, 0.0));
         }
         let local_x = uv_x - 0.5;
         let base_x = local_x.floor();
-        let fx = local_x - base_x;
         let bx = base_x as i32;
-        let tx0 = prep.lo[0] + wrap_texel(bx, prep.dim[0], prep.wrap);
-        let tx1 = prep.lo[0] + wrap_texel(bx.saturating_add(1), prep.dim[0], prep.wrap);
-        let top = mix4(
-            prep.texel_from_row(self.row0, tx0),
-            prep.texel_from_row(self.row0, tx1),
-            fx,
-        );
-        let bottom = mix4(
-            prep.texel_from_row(self.row1, tx0),
-            prep.texel_from_row(self.row1, tx1),
-            fx,
-        );
-        mix4(top, bottom, self.fy)
+        Some((
+            lo + wrap_texel(bx, self.dim[0], self.wrap),
+            lo + wrap_texel(bx.saturating_add(1), self.dim[0], self.wrap),
+            local_x - base_x,
+        ))
     }
 
-    /// Samples an interior pixel where box coverage is guaranteed `1.0` (skips `sd_rounded`).
+    /// A sampled texel as the interior draws it: inverted or tinted, and faded.
     #[inline]
-    pub(in crate::render::cpu_boot) fn sample_interior(
-        &self,
-        prep: &PreparedImage<'p>,
-        px: f32,
-    ) -> [f32; 4] {
-        let c = self.sample_texel(prep, px);
-        let c = if prep.invert && !prep.tinted {
+    fn finish_interior(&self, c: [f32; 4]) -> [f32; 4] {
+        let c = if self.invert && !self.tinted {
             [(c[3] - c[0]).max(0.0), (c[3] - c[1]).max(0.0), (c[3] - c[2]).max(0.0), c[3]]
         } else {
             c
         };
-        if prep.tinted {
-            scale4(prep.fill, c[3])
-        } else if prep.fill[3] == 1.0 {
+        if self.tinted {
+            scale4(self.fill, c[3])
+        } else if self.fill[3] == 1.0 {
             c
         } else {
-            scale4(c, prep.fill[3])
+            scale4(c, self.fill[3])
         }
+    }
+}
+
+impl<'p> ImageRow<'p> {
+    #[inline]
+    fn sample_texel(&self, prep: &PreparedImage<'p>, px: f32) -> [f32; 4] {
+        let Some((tx0, tx1, fx)) = prep.column(px) else {
+            return [0.0; 4];
+        };
+        if prep.nearest_at_centres {
+            return prep.texel_from_row(self.row0, tx0);
+        }
+        let across = |row| mix4(prep.texel_from_row(row, tx0), prep.texel_from_row(row, tx1), fx);
+        mix4(across(self.row0), across(self.row1), self.fy)
     }
 
     /// Samples an edge/corner pixel with exact `sd_rounded` coverage.
@@ -467,6 +459,72 @@ impl<'p> ImageRow<'p> {
             scale4(prep.fill, c[3] * cov)
         } else {
             scale4(c, prep.fill[3] * cov)
+        }
+    }
+}
+
+/// Where one destination column of an image takes its texels: two source columns and the weight
+/// of the second. `None` where the shader's own coordinate isn't finite, which draws nothing.
+type Column = Option<(i32, i32, f32)>;
+
+/// One source row taken at every destination column of a tile.
+struct HeldRow<'p> {
+    /// The source row `px` was taken from; the outer `None` until there is one.
+    row: Option<Option<&'p [u8]>>,
+    px: [[f32; 4]; TILE_W as usize],
+}
+
+/// An image's interior in one tile, sampled a row at a time. The shader mixes across a source
+/// row, then between two of them, so a source row mixed once serves every row of pixels that
+/// falls beside it: a pixel costs one mix and its share of another rather than three and four
+/// texels decoded anew. The same operations in the same order, so the same bits.
+pub(in crate::render::cpu_boot) struct ImageRows<'p> {
+    columns: [Column; TILE_W as usize],
+    len: usize,
+    held: [HeldRow<'p>; 2],
+}
+
+impl<'p> ImageRows<'p> {
+    /// The columns `x0..x1` of a tile.
+    pub(in crate::render::cpu_boot) fn new(prep: &PreparedImage<'p>, x0: u32, x1: u32) -> Self {
+        let len = ((x1 - x0) as usize).min(TILE_W as usize);
+        let mut columns = [None; TILE_W as usize];
+        for (c, x) in columns[..len].iter_mut().zip(x0..) { *c = prep.column(x as f32 + 0.5); }
+        let held = || HeldRow { row: None, px: [[0.0; 4]; TILE_W as usize] };
+        Self { columns, len, held: [held(), held()] }
+    }
+
+    /// Which of `held` is `row` at every column, taking it if neither is.
+    fn hold(&mut self, prep: &PreparedImage<'p>, row: Option<&'p [u8]>, keep: usize) -> usize {
+        let same = |h: &HeldRow<'p>| h.row.is_some_and(|r| r.map(<[u8]>::as_ptr) == row.map(<[u8]>::as_ptr));
+        if let Some(at) = self.held.iter().position(same) { return at; }
+        let at = 1 - keep;
+        let held = &mut self.held[at];
+        held.row = Some(row);
+        for (out, column) in held.px[..self.len].iter_mut().zip(&self.columns) {
+            *out = match *column {
+                None => [0.0; 4],
+                Some((a, _, _)) if prep.nearest_at_centres => prep.texel_from_row(row, a),
+                Some((a, b, t)) => mix4(prep.texel_from_row(row, a), prep.texel_from_row(row, b), t),
+            };
+        }
+        at
+    }
+
+    /// The colour at every column on `row`, into `out`, for pixels the image covers whole.
+    pub(in crate::render::cpu_boot) fn sample(&mut self, prep: &PreparedImage<'p>, row: &ImageRow<'p>, out: &mut [[f32; 4]; TILE_W as usize]) {
+        let top = self.hold(prep, row.row0, 1);
+        let out = &mut out[..self.len];
+        if prep.nearest_at_centres {
+            out.copy_from_slice(&self.held[top].px[..self.len]);
+        } else {
+            let bottom = self.hold(prep, row.row1, top);
+            for ((o, column), (a, b)) in out.iter_mut().zip(&self.columns).zip(self.held[top].px.iter().zip(&self.held[bottom].px)) {
+                *o = if column.is_some() { mix4(*a, *b, row.fy) } else { [0.0; 4] };
+            }
+        }
+        if prep.invert || prep.tinted || prep.fill[3] != 1.0 {
+            for o in out { *o = prep.finish_interior(*o); }
         }
     }
 }
