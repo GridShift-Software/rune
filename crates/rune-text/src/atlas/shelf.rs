@@ -404,7 +404,7 @@ impl Atlas {
     }
 
     /// Room for a `w`x`h` mask: its page and place. Each page's CPU copy starts at
-    /// `ATLAS_CPU_START_ROWS` (256 KiB) on its first mask and doubles in row steps up to
+    /// `ATLAS_CPU_START_ROWS` (64 KiB) on its first mask and doubles in row steps up to
     /// `ATLAS_SIZE` (4 MiB) as shelves fill, so a small overlay or a measure-only text system
     /// never allocates 4 MiB eagerly.
     pub(crate) fn alloc(&mut self, w: u32, h: u32) -> Option<(usize, u32, u32)> {

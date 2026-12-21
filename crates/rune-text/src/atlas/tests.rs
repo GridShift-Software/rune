@@ -13,7 +13,7 @@ fn small_menu_bar_label_allocates_at_most_256_kib_in_text_atlas() {
     assert_eq!(
         text.atlas.data.len(),
         ATLAS_CPU_START_ROWS as usize * ATLAS_SIZE as usize,
-        "small overlay label must allocate 256 KiB (128 rows), not 4 MiB (got {} bytes)",
+        "small overlay label must allocate the starting rows only, not 4 MiB (got {} bytes)",
         text.atlas.data.len(),
     );
     assert!(text.atlas.pages.is_empty());
@@ -380,7 +380,7 @@ fn rectangle_uploads_leave_the_same_texels_as_full_width_rows() {
         |a, _| a.evict_page(0),
         |a, _| a.resend_page(0),
         |a, _| a.resend_rows(),
-        |a, _| a.dirty = Some((0, 40)),
+        |a, _| a.dirty = Some((0, ATLAS_CPU_START_ROWS - 8)),
     ];
     for round in 0..2 {
         for (i, op) in ops.iter().enumerate() {
@@ -864,7 +864,7 @@ fn trim_unused_reclaims_empty_and_post_reset_cpu_atlas_pages_with_hysteresis() {
     let g = atlas.put(8, 8, &[99u8; 64], 0, 0).expect("small glyph after reset");
     atlas.trim_unused();
     let start_bytes = (ATLAS_CPU_START_ROWS * ATLAS_SIZE) as usize;
-    assert_eq!(atlas.data.len(), start_bytes, "post-reset page truncates to 128 rows");
+    assert_eq!(atlas.data.len(), start_bytes, "post-reset page truncates to the starting rows");
     assert!(
         atlas.data.capacity() <= start_bytes * 2,
         "post-reset page shrinks with 2x hysteresis: cap={}",

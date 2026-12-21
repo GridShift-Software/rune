@@ -24,9 +24,9 @@ use sparse::{SparsePage, clamp_rows, mark_dirty, union_rows};
 pub use rune_paint::atlas::ATLAS_SIZE;
 /// Monotonic unique identity generator for each [`Atlas`] instance (`0` is reserved as unowned).
 static NEXT_ATLAS_OWNER_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-/// Initial CPU backing rows allocated on a glyph atlas page's first mask (2048 × 128 = 256 KiB);
+/// Initial CPU backing rows allocated on a glyph atlas page's first mask (2048 × 32 = 64 KiB);
 /// grows in power-of-two row steps up to [`ATLAS_SIZE`] (4 MiB) as shelves fill.
-pub(crate) const ATLAS_CPU_START_ROWS: u32 = 128;
+pub(crate) const ATLAS_CPU_START_ROWS: u32 = 32;
 pub(crate) use trim::ATLAS_GAUGE;
 pub use trim::AtlasCpuResidency;
 
