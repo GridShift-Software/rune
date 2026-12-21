@@ -1,0 +1,1 @@
+- Name the Win32 window classes and hidden helper windows Rune registers after `rune::set_app_id` (`{id}.{role}`, such as `Nook.EventTarget`) instead of Rune's own names, so an app's windows carry only its name. Without an app id the names are unchanged.

@@ -25,7 +25,7 @@ use super::keyboard::KeyEventBuilder;
 use super::state::{WindowFlags, WindowState};
 use super::window::register_window_class;
 use super::wndproc::WindowData;
-use super::{encode_wide, get_instance_handle, ignore};
+use super::{get_instance_handle, ignore};
 
 thread_local! {
     /// Thread-local flags passed synchronously from `create_standalone_hwnd` into `WM_NCCREATE`.
@@ -65,7 +65,7 @@ pub(crate) fn create_standalone_hwnd(
     rect: [i32; 4],
     message_only: bool,
 ) -> Option<isize> {
-    let class_name = encode_wide("RuneStandaloneWindow");
+    let class_name = crate::platform::windows::class_name_wide("RuneStandaloneWindow", "Standalone");
     // SAFETY: registers the Win32 window class backed by `public_window_callback`.
     unsafe { register_window_class(&class_name) };
     let mut flags = WindowFlags::empty();

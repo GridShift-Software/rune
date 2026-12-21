@@ -17,17 +17,7 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
 
 use crate::runtime::Waker;
 
-/// `"RuneDisplayWatch\0"` as UTF-16, widened at compile time instead of on each `new`.
-static CLASS_NAME: [u16; 17] = {
-    let ascii = b"RuneDisplayWatch\0";
-    let mut wide = [0u16; 17];
-    let mut i = 0;
-    while i < ascii.len() {
-        wide[i] = ascii[i] as u16;
-        i += 1;
-    }
-    wide
-};
+static CLASS_NAME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
 
 struct WatcherState {
     queued: Arc<AtomicBool>,
@@ -44,7 +34,7 @@ pub(super) struct Win32DisplayWatch {
 
 impl Win32DisplayWatch {
     pub(super) fn new(wake: Waker) -> Option<Self> {
-        let class = &CLASS_NAME;
+        let class = CLASS_NAME.get_or_init(|| winit::platform::windows::class_name_wide("RuneDisplayWatch", "DisplayWatch"));
         // SAFETY: `class` is a NUL-terminated `static`, so it outlives both calls; the window stays hidden
         // on the UI thread and is destroyed in `Drop` before `state` is freed.
         let hwnd = unsafe {

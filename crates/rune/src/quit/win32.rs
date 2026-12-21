@@ -48,7 +48,7 @@ pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
     if !WINDOW.get().is_null() {
         return;
     }
-    let class: Vec<u16> = "RuneSession\0".encode_utf16().collect();
+    let class = winit::platform::windows::class_name_wide("RuneSession", "Session");
     // SAFETY: the class name is NUL-terminated and outlives both calls; the window lives as
     // long as the process, on this (the UI) thread, and keeps no pointer to Rust state.
     let window = unsafe {

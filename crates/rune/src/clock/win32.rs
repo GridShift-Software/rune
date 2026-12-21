@@ -49,7 +49,7 @@ impl Win32ClockWatch {
     }
 
     pub(super) fn new_with_probe(emit: ClockEmit, read_tz: fn() -> (i32, i32)) -> Option<Self> {
-        let class: Vec<u16> = "RuneClockWatch\0".encode_utf16().collect();
+        let class = winit::platform::windows::class_name_wide("RuneClockWatch", "ClockWatch");
         // SAFETY: `class` is NUL-terminated and outlives both calls; the hidden tool window lives
         // on the UI thread and is destroyed in `Drop` before `state` is freed.
         let hwnd = unsafe {

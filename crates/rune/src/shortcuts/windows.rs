@@ -142,17 +142,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
     }
 }
 
-/// `"RuneGlobalShortcuts\0"` as UTF-16, widened at compile time instead of on each `new`.
-static CLASS_NAME: [u16; 20] = {
-    let ascii = b"RuneGlobalShortcuts\0";
-    let mut wide = [0u16; 20];
-    let mut i = 0;
-    while i < ascii.len() {
-        wide[i] = ascii[i] as u16;
-        i += 1;
-    }
-    wide
-};
+static CLASS_NAME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
 
 #[cold]
 #[inline(never)]
@@ -163,7 +153,7 @@ fn last_error() -> ShortcutError {
 
 impl Native {
     pub(super) fn new(sink: Sink) -> Result<Self, ShortcutError> {
-        let class = &CLASS_NAME;
+        let class = CLASS_NAME.get_or_init(|| winit::platform::windows::class_name_wide("RuneGlobalShortcuts", "Shortcuts"));
         let mut context = Box::new(Context {
             sink,
             ids: RefCell::default(),

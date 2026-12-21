@@ -24,6 +24,36 @@ pub use hooks_api::*;
 
 static KEYBOARD_LAYOUT_WARMER: Mutex<Option<fn(u32)>> = Mutex::new(None);
 
+static CLASS_IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Names the Win32 window classes and hidden helper windows Rune makes in this process after
+/// `identity` (`{identity}.{role}`) instead of Rune's own names. Call before the first window;
+/// the first call wins.
+pub fn set_class_identity(identity: &str) {
+    let identity = identity.trim();
+    if !identity.is_empty() {
+        let _ = CLASS_IDENTITY.set(identity.to_owned());
+    }
+}
+
+/// The window class name for `role`: `{identity}.{role}` after [`set_class_identity`],
+/// otherwise `fallback`.
+pub fn class_name(fallback: &str, role: &str) -> String {
+    class_name_for(CLASS_IDENTITY.get().map(String::as_str), fallback, role)
+}
+
+fn class_name_for(identity: Option<&str>, fallback: &str, role: &str) -> String {
+    match identity {
+        Some(identity) => format!("{identity}.{role}"),
+        None => fallback.to_owned(),
+    }
+}
+
+/// [`class_name`] as NUL-terminated UTF-16.
+pub fn class_name_wide(fallback: &str, role: &str) -> Vec<u16> {
+    class_name(fallback, role).encode_utf16().chain(std::iter::once(0)).collect()
+}
+
 /// Registers the Win32 backend's `ToUnicodeEx` keyboard layout warmer for [`warm_keyboard_layout`].
 pub fn register_keyboard_layout_warmer(hook: fn(u32)) {
     *KEYBOARD_LAYOUT_WARMER.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
@@ -115,7 +145,7 @@ impl Default for WindowsWindowAttributes {
             no_redirection_bitmap: false,
             drag_and_drop: true,
             skip_taskbar: false,
-            class_name: String::from("RuneWindow"),
+            class_name: class_name("RuneWindow", "Window"),
             undecorated_shadow: false,
             system_backdrop: BackdropType::Auto,
             clip_children: true,
@@ -614,3 +644,6 @@ impl MonitorHandleExtWindows for MonitorHandle {
         }
     }
 }
+#[cfg(test)]
+#[path = "windows_tests.rs"]
+mod tests;

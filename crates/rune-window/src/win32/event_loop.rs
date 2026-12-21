@@ -48,7 +48,7 @@ use super::raw_input;
 pub(crate) use super::runner::{EventLoopRunner, InternalEvent};
 use super::window::Win32Window;
 use super::wndproc::{ThreadMsgTargetData, thread_event_target_callback};
-use super::{SendHwnd, encode_wide, get_instance_handle, ignore, set_window_long};
+use super::{SendHwnd, get_instance_handle, ignore, set_window_long};
 
 pub(crate) type EventLoopRunnerShared = Rc<EventLoopRunner>;
 pub(crate) type ThreadExecTask = Box<dyn FnOnce() + Send>;
@@ -449,7 +449,7 @@ fn dispatch_peeked_messages(runner: &EventLoopRunner) {
 
 /// Creates the hidden, DWM-cloaked thread-event-target helper window (`DWMWA_CLOAK = TRUE`).
 pub(super) fn create_event_target_window() -> HWND {
-    let class_name = encode_wide("Rune Thread Event Target");
+    let class_name = crate::platform::windows::class_name_wide("Rune Thread Event Target", "EventTarget");
     let hinstance = get_instance_handle();
     let wc = WNDCLASSEXW {
         cbSize: mem::size_of::<WNDCLASSEXW>() as u32,
@@ -461,7 +461,7 @@ pub(super) fn create_event_target_window() -> HWND {
     // SAFETY: registers the thread-event-target window class (idempotent if already registered).
     unsafe { RegisterClassExW(&wc) };
 
-    let title = encode_wide("Rune Event Target");
+    let title = crate::platform::windows::class_name_wide("Rune Event Target", "Events");
     // SAFETY: creates the hidden layered helper window owned by this thread.
     let hwnd = unsafe {
         CreateWindowExW(

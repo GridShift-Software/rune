@@ -557,7 +557,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
 /// Creates the invisible, unparented top-level `WS_POPUP` tool window for tray callbacks and
 /// `HWND_BROADCAST` `"TaskbarCreated"` notifications.
 fn create_window(context: &mut Context) -> Result<HWND, TrayError> {
-    let class = wide("RuneTray");
+    let class = winit::platform::windows::class_name_wide("RuneTray", "Tray");
     // SAFETY: Class name is NUL-terminated; the context is stable until the message loop ends.
     unsafe {
         let instance = GetModuleHandleW(ptr::null());
