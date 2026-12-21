@@ -122,7 +122,8 @@ impl ResizeSync {
     /// Effective mode for this window, resolving `RUNE_RESIZE_SYNC` over `self`.
     #[cfg_attr(not(any(target_os = "windows", target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn effective(self) -> Self {
-        self.resolve(crate::env::var(Self::ENV_VAR).as_deref())
+        static OVERRIDE: crate::env::Fixed = crate::env::Fixed::new(ResizeSync::ENV_VAR);
+        self.resolve(OVERRIDE.get())
     }
 
     /// Whether the Windows drag-only synchronized resize path is enabled for this effective mode.

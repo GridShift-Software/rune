@@ -185,7 +185,8 @@ impl CpuFirst {
     /// Effective mode on desktop, resolving `RUNE_CPU_FIRST` over `self`.
     #[cfg_attr(not(any(target_os = "windows", target_os = "linux", target_os = "macos", test)), allow(dead_code))]
     pub(crate) fn effective(self) -> Self {
-        self.resolve(crate::env::var("RUNE_CPU_FIRST").as_deref())
+        static OVERRIDE: crate::env::Fixed = crate::env::Fixed::new("RUNE_CPU_FIRST");
+        self.resolve(OVERRIDE.get())
     }
 
     /// Whether a desktop window opens on the CPU renderer given its transparency, whether this

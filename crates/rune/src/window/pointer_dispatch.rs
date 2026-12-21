@@ -93,7 +93,8 @@ impl PointerDispatch {
     /// Effective policy for this host, resolving `RUNE_POINTER_DISPATCH` over `self`.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn effective(self) -> Self {
-        self.resolve(crate::env::var(Self::ENV_VAR).as_deref())
+        static OVERRIDE: crate::env::Fixed = crate::env::Fixed::new(PointerDispatch::ENV_VAR);
+        self.resolve(OVERRIDE.get())
     }
 
     /// Whether immediate pointer dispatch is enabled for this effective policy.
