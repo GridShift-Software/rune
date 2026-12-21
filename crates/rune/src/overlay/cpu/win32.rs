@@ -267,6 +267,7 @@ impl OverlayCore {
         if let Some(cpu) = self.cpu.as_mut() { cpu.engine.invalidate_full(); }
         let now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, now, false);
+        app.take_after_presented();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
             self.apply_content_resize_cpu(app, Some(event_loop), next);
         }
@@ -300,7 +301,6 @@ impl OverlayCore {
         self.sync_window_backdrop(app.rt_mut(), true);
         frame::record_presented(false);
         let after_ids = app.rt_mut().take_after_presented();
-        self.record_overlay_presented(app, after_ids, Some(crate::frame::after_presented::WaitKind::NextTurn { ready: false }));
         self.note_overlay_committed(app, false, true);
         let effects = self.presence.step(presence::Event::Show, self.release);
         self.carry_out(app, effects);
@@ -315,6 +315,7 @@ impl OverlayCore {
         self.idle = frame::idle_after(app.rt(), animating, None);
         self.runtime_idle = self.idle;
         self.pace_cpu_after_present(submitted);
+        self.deliver_layered_presented(app, after_ids);
         true
     }
 
@@ -452,6 +453,7 @@ impl OverlayCore {
         self.meter.redraw(true);
         let frame_now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, frame_now, false);
+        app.take_after_presented();
         let _ = app.rt_mut().take_hold_frame();
         self.reset_frame_hold();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
@@ -513,9 +515,9 @@ impl OverlayCore {
         self.note_overlay_committed(app, false, committed);
         let submitted = crate::time::now();
         crate::haptics::flush_live(app.rt_mut(), true);
+        let mut after_ids = Vec::new();
         if presented {
-            let after_ids = app.rt_mut().take_after_presented();
-            self.record_overlay_presented(app, after_ids, Some(crate::frame::after_presented::WaitKind::NextTurn { ready: false }));
+            after_ids = app.rt_mut().take_after_presented();
             self.meter.presented();
             self.note_presented(submitted);
             if app.rt().has_pending_subtree_captures() {
@@ -539,6 +541,7 @@ impl OverlayCore {
         self.idle = frame::idle_after(app.rt(), animating, None);
         self.runtime_idle = self.idle;
         self.pace_cpu_after_present(submitted);
+        self.deliver_layered_presented(app, after_ids);
         self.open_popup(app);
         self.open_file_dialog(app);
         false

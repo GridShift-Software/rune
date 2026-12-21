@@ -73,6 +73,18 @@ impl OverlayCore {
         }
     }
 
+    /// Reports `ids` claimed by a frame that `UpdateLayeredWindowIndirect` has already handed to
+    /// the compositor. A CPU layered present is synchronous, so these callbacks run for the frame
+    /// they were registered on instead of a turn (and usually a frame) later.
+    #[cfg(target_os = "windows")]
+    pub(super) fn deliver_layered_presented(&mut self, app: &mut dyn OverlayApp, ids: Vec<u64>) {
+        if ids.is_empty() {
+            return;
+        }
+        let presented = ids.into_iter().map(|id| (id, PresentedOutcome::Presented(None))).collect();
+        self.deliver_after_presented(app, presented);
+    }
+
     /// Re-arms pending Wayland `wp_presentation` batches onto a fresh feedback sequence from
     /// `request_feedback` before a superseding commit while the overlay is shown.
     #[cfg(test)]
