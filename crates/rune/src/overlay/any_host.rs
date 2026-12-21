@@ -315,6 +315,7 @@ impl AnyHost for OverlayHost {
             if let Some(cpu) = core.cpu.as_mut() {
                 let _ = cpu.poll_pace.step(crate::window::poll_pace::PollPaceEvent::DisplayChanged);
                 cpu.pace_grid = None;
+                cpu.monitor_rate = None;
             }
         }
         #[cfg(target_os = "macos")]

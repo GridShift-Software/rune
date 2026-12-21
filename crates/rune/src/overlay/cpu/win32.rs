@@ -23,6 +23,10 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) a11y: Option<crate::a11y::Adapter>,
     pub(in crate::overlay) poll_pace: crate::window::poll_pace::PollPace,
     pub(in crate::overlay) pace_grid: Option<crate::window::poll_pace::VSyncGrid>,
+    /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
+    /// costs more than the rest of pacing): read again every `REFRESH_TTL`, or once the window
+    /// moves, changes scale or hides.
+    pub(in crate::overlay) monitor_rate: Option<(crate::time::Instant, Option<u32>)>,
     pub(in crate::overlay) engine: CpuPaintEngine<RealLayeredSeam>,
     pub(in crate::overlay) window: std::sync::Arc<winit::window::Window>,
     pub(in crate::overlay) scale: f32,
@@ -205,6 +209,7 @@ impl OverlayCore {
             a11y,
             poll_pace: crate::window::poll_pace::PollPace::default(),
             pace_grid: None,
+            monitor_rate: None,
             engine,
             window,
             scale,
@@ -375,6 +380,7 @@ impl OverlayCore {
             cpu.engine.on_hide();
             let _ = cpu.poll_pace.step(crate::window::poll_pace::PollPaceEvent::Reset);
             cpu.pace_grid = None;
+            cpu.monitor_rate = None;
         }
     }
 
@@ -436,10 +442,18 @@ impl OverlayCore {
             return;
         }
         let next_tick = if let Some(cpu) = self.cpu.as_mut() {
-            let mhz = cpu
-                .window
-                .current_monitor()
-                .and_then(|m| m.refresh_rate_millihertz());
+            let mhz = match cpu.monitor_rate {
+                Some((at, mhz))
+                    if submitted.saturating_duration_since(at) < crate::window::poll_pace::REFRESH_TTL => mhz,
+                _ => {
+                    let mhz = cpu
+                        .window
+                        .current_monitor()
+                        .and_then(|m| m.refresh_rate_millihertz());
+                    cpu.monitor_rate = Some((submitted, mhz));
+                    mhz
+                }
+            };
             let grid = crate::platform::win32::vsync_grid(submitted, mhz, cpu.pace_grid);
             cpu.pace_grid = grid;
             grid.map_or(submitted + crate::window::TIMER_FRAME, |g| {
