@@ -37,7 +37,7 @@ impl<T: 'static> OverlaySpec<T> {
             frame_latency: None, wide_color: false, wide_color_blend: crate::WideColorBlend::Linear, wide_color_depth: crate::WideColorDepth::Float16, vsync: true, present_mode: None,
             keyboard_dispatch: crate::KeyboardDispatch::Batched, pointer_dispatch: crate::PointerDispatch::Batched,
             on_materials: None, animate_reveal: false, suspend_during_file_dialog: false, release_after: None, rest_after: crate::window::rest::REST_AFTER,
-            renderer: crate::RendererKind::Gpu, pointer_edge: PointerEdgePolicy::default(), sizing: crate::ContentSizing::Fixed, min_size: None, max_size: None,
+            renderer: crate::RendererKind::Gpu, cpu_paint_threads: None, pointer_edge: PointerEdgePolicy::default(), sizing: crate::ContentSizing::Fixed, min_size: None, max_size: None,
             outside_namespace: None, outside_all_outputs: false, outside_layer: None,
             outside_hole_frame: crate::OutsideHoleFrame::Catcher, on_outside_press: None,
             wayland_layer: crate::overlay::wayland_layer::WaylandLayerConfig::default(),
@@ -597,6 +597,20 @@ impl<T: 'static> OverlaySpec<T> {
         ///     .frame_latency(1);
         /// ```
         frame_latency(latency: u32) => frame_latency = Some(latency.clamp(1, 2));
+        /// Sets how many threads paint a Windows [`RendererKind::Cpu`](crate::RendererKind::Cpu)
+        /// overlay, counting the overlay's own thread (clamped to `1..=4`). The default uses up to
+        /// four, one per available core. A small overlay paints faster on one thread: at 600×210 a
+        /// full repaint costs less on one thread than the hand-off to three workers, and the workers'
+        /// stacks and scratch stay resident. Ignored on the GPU path and on other platforms.
+        ///
+        /// ```no_run
+        /// use rune::{OverlaySpec, RendererKind, el};
+        ///
+        /// let _island = OverlaySpec::new("island", (600.0, 210.0), |_: &(), _| el())
+        ///     .renderer(RendererKind::Cpu)
+        ///     .cpu_paint_threads(1);
+        /// ```
+        cpu_paint_threads(threads: usize) => cpu_paint_threads = Some(threads.clamp(1, 4));
     }
 
     /// Size the overlay's height to its content: shorthand for

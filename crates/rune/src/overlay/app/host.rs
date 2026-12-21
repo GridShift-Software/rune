@@ -196,6 +196,7 @@ pub(super) fn build_parts<T: 'static>(
         release_after,
         rest_after,
         renderer,
+        cpu_paint_threads,
         pointer_edge,
         sizing,
         min_size,
@@ -285,6 +286,7 @@ pub(super) fn build_parts<T: 'static>(
     core.pointer_dispatch = pointer_dispatch;
     core.on_materials = on_materials;
     core.requested_renderer = renderer;
+    core.cpu_paint_threads = cpu_paint_threads;
     core.sizing = sizing::SizingConfig {
         mode: sizing,
         min_size,

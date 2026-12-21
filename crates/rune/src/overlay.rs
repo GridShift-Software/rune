@@ -552,6 +552,8 @@ pub(in crate::overlay) struct OverlayCore {
     on_materials: Option<crate::system_material::OnMaterials>,
     /// `OverlaySpec::renderer` (defaults to `RendererKind::Gpu`).
     pub(in crate::overlay) requested_renderer: crate::RendererKind,
+    /// `OverlaySpec::cpu_paint_threads`; `None` paints on one thread per core, up to four.
+    pub(in crate::overlay) cpu_paint_threads: Option<usize>,
     /// Windows: latched once if layered CPU setup fails so the overlay falls back to GPU once.
     #[cfg(target_os = "windows")]
     cpu_layered_failed: bool,

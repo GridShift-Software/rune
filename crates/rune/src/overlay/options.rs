@@ -465,6 +465,7 @@ pub struct OverlaySpec<T: 'static> {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(crate) rest_after: std::time::Duration,
     pub(crate) renderer: crate::RendererKind,
+    pub(crate) cpu_paint_threads: Option<usize>,
     pub(crate) pointer_edge: PointerEdgePolicy,
     pub(crate) sizing: crate::ContentSizing,
     pub(crate) min_size: Option<(f32, f32)>,

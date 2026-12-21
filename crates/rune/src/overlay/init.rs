@@ -148,6 +148,7 @@ impl OverlayCore {
             frame_hold: Default::default(),
             on_materials: None,
             requested_renderer: crate::RendererKind::Gpu,
+            cpu_paint_threads: None,
             #[cfg(target_os = "windows")]
             cpu_layered_failed: false,
             compositor_override_logged: false,

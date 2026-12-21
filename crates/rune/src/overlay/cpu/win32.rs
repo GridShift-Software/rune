@@ -155,7 +155,7 @@ impl OverlayCore {
         };
         let scale = crate::window::backing_scale(&window);
         let size = layered::bounded_layered_size(self.at.size, scale);
-        let mut engine = CpuPaintEngine::new(RealLayeredSeam, cpu_overlay_threads());
+        let mut engine = CpuPaintEngine::new(RealLayeredSeam, self.cpu_paint_threads.unwrap_or_else(cpu_overlay_threads));
         if let Err(error) = engine.presenter.ensure_surface(size) {
             drop(native);
             drop(a11y);

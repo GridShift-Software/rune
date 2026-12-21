@@ -155,6 +155,18 @@ fn overlay_spec_renderer_defaults_to_gpu_and_builder_sets_cpu() {
 }
 
 #[test]
+fn overlay_spec_cpu_paint_threads_defaults_to_automatic_and_clamps() {
+    let default_cfg: OverlaySpec<()> = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el());
+    assert_eq!(default_cfg.cpu_paint_threads, None);
+    let one = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el()).cpu_paint_threads(1);
+    assert_eq!(one.cpu_paint_threads, Some(1));
+    let none = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el()).cpu_paint_threads(0);
+    assert_eq!(none.cpu_paint_threads, Some(1));
+    let many = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el()).cpu_paint_threads(16);
+    assert_eq!(many.cpu_paint_threads, Some(4));
+}
+
+#[test]
 fn default_gpu_overlay_makes_zero_layered_setup_and_leaves_core_gpu_path_unchanged() {
     let spec = crate::tooling::AppSpec::new("host", (300.0, 200.0), || (), |_, _| el());
     let (overlay, handle) = crate::overlay::app::Overlay::new(
