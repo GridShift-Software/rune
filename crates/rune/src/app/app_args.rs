@@ -101,7 +101,8 @@ pub fn extra_args() -> &'static [String] {
 /// [`App::app_id`](crate::App::app_id) or [`WindowSpec::app_id`](crate::WindowSpec::app_id).
 ///
 /// On Windows it also names the window classes and hidden helper windows Rune registers
-/// (`{id}.{role}`), so no window of the app carries Rune's name.
+/// (`{id}.{role}`), so no window of the app carries Rune's name. An id with a control character,
+/// or longer than 200 UTF-16 units, is reported on stderr and leaves Rune's class names.
 ///
 /// Accepts either a static string literal or an owned `String` built at runtime:
 ///
@@ -114,8 +115,10 @@ pub fn extra_args() -> &'static [String] {
 pub fn set_app_id(id: impl Into<String>) {
     set_app_id_in(&APP_ID, id);
     #[cfg(target_os = "windows")]
-    if let Some(id) = app_id_in(&APP_ID) {
-        winit::platform::windows::set_class_identity(id);
+    if let Some(id) = app_id_in(&APP_ID)
+        && let Err(error) = winit::platform::windows::set_class_identity(id)
+    {
+        eprintln!("rune: app id {id:?} cannot name window classes ({error}); keeping Rune's class names");
     }
 }
 
