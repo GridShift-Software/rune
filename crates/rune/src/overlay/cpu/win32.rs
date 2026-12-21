@@ -168,6 +168,7 @@ impl OverlayCore {
             keys::keys_support(self.options.keys, true),
             crate::OverlaySupport::Supported,
         );
+        self.shared.native_window.store(native.raw_hwnd(), std::sync::atomic::Ordering::Release);
         self.native = Some(native);
         {
             let rt = app.rt_mut();
@@ -377,6 +378,7 @@ impl OverlayCore {
             drop(a11y);
             drop(engine);
             self.native.take();
+            self.shared.native_window.store(0, std::sync::atomic::Ordering::Release);
             self.backdrop_tracker = Default::default();
             drop(window);
             *crate::sync::lock_unpoisoned(&self.shared.surface) = None;

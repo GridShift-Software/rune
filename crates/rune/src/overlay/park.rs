@@ -102,7 +102,10 @@ impl OverlayCore {
             {
                 let wake = crate::sync::lock_unpoisoned(&self.shared.wake).clone();
                 match crate::platform::win32::OverlayWindow::new(&window, self.interactive, &self.options, wake.clone()) {
-                    Ok(native) => self.native = Some(native),
+                    Ok(native) => {
+                        self.shared.native_window.store(native.raw_hwnd(), std::sync::atomic::Ordering::Release);
+                        self.native = Some(native);
+                    }
                     Err(error) => {
                         self.fail(app, error);
                         return None;

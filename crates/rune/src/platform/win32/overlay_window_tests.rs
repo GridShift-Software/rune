@@ -82,6 +82,7 @@ impl TestOverlayHwnd {
             fading: Cell::new(false),
             backdrop_active: Cell::new(false),
             destroyed: Cell::new(false),
+            message: None,
         });
         assert!(set_hwnd_overlay_hook(raw, Some(Rc::new(OverlayHook(Rc::clone(&input))))));
 
@@ -190,4 +191,70 @@ fn backdrop_active_tracks_ws_activecaption_without_stealing_focus_or_tricking_wi
         overlay.probe.nc_activate_wparams.borrow().is_empty(),
         "sync_nc_active(false) must bypass RuneWndProc",
     );
+}
+thread_local! {
+    static HOOKED: RefCell<Vec<(isize, u32, usize, isize)>> = const { RefCell::new(Vec::new()) };
+}
+
+const ANSWERED: u32 = rune_win32::Win32::UI::WindowsAndMessaging::WM_APP + 7;
+const PASSED: u32 = rune_win32::Win32::UI::WindowsAndMessaging::WM_APP + 8;
+
+fn app_hook(hwnd: isize, message: u32, wparam: usize, lparam: isize) -> Option<isize> {
+    if message < rune_win32::Win32::UI::WindowsAndMessaging::WM_APP {
+        return None;
+    }
+    HOOKED.with_borrow_mut(|seen| seen.push((hwnd, message, wparam, lparam)));
+    (message == ANSWERED).then_some(42)
+}
+
+struct LowerApp(Rc<RefCell<Vec<u32>>>);
+
+impl Win32ChromeHook for LowerApp {
+    fn around_message(&self, _hwnd: isize, msg: u32, _wparam: usize, _lparam: isize, next: &mut Win32Next<'_>) -> isize {
+        if msg >= rune_win32::Win32::UI::WindowsAndMessaging::WM_APP {
+            self.0.borrow_mut().push(msg);
+        }
+        next.call()
+    }
+}
+
+#[test]
+fn win32_message_hook_sees_messages_first_and_answers_or_passes_them() {
+    let raw = create_standalone_hwnd(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, [40, 40, 200, 120], false)
+        .expect("create_standalone_hwnd failed");
+    let hwnd = raw as HWND;
+    let lower = Rc::new(RefCell::new(Vec::new()));
+    assert!(set_hwnd_chrome_hook(raw, Some(Rc::new(LowerApp(Rc::clone(&lower))))));
+    let input = Rc::new(Input {
+        hwnd,
+        regions: RefCell::default(),
+        scale: Cell::new(1.0),
+        clicks: RefCell::default(),
+        captured: Cell::new(false),
+        visible: Cell::new(false),
+        input: Cell::new(OverlayInput::All),
+        follow: Cell::new(FollowMode::None),
+        level: OverlayLevel::Status,
+        fading: Cell::new(false),
+        backdrop_active: Cell::new(false),
+        destroyed: Cell::new(false),
+        message: Some(app_hook),
+    });
+    assert!(set_hwnd_overlay_hook(raw, Some(Rc::new(OverlayHook(input)))));
+    HOOKED.with_borrow_mut(Vec::clear);
+
+    // SAFETY: synchronous delivery to a live hidden window owned by this thread.
+    let answered = unsafe { SendMessageW(hwnd, ANSWERED, 3, 4) };
+    // SAFETY: as above.
+    unsafe { SendMessageW(hwnd, PASSED, 5, 6) };
+
+    assert_eq!(answered, 42, "the hook's answer is the message's result");
+    assert_eq!(
+        HOOKED.with_borrow(Clone::clone),
+        vec![(raw, ANSWERED, 3, 4), (raw, PASSED, 5, 6)],
+        "the hook sees both messages with their handle and parameters",
+    );
+    assert_eq!(*lower.borrow(), vec![PASSED], "an answered message never reaches Rune's own handling");
+    // SAFETY: destroys the test window owned by this thread.
+    unsafe { DestroyWindow(hwnd) };
 }

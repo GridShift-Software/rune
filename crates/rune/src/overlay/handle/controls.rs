@@ -39,6 +39,10 @@ impl SharedCore {
         }
     }
     fn window_number(&self) -> Option<u32> { crate::sync::lock_unpoisoned(&self.native).0 }
+    fn native_window(&self) -> Option<isize> {
+        let hwnd = self.native_window.load(Ordering::Acquire);
+        (hwnd != 0 && !self.is_closed()).then_some(hwnd)
+    }
     fn capture_exclusion(&self) -> OverlaySupport { self.capabilities().capture_exclusion }
     fn capabilities(&self) -> crate::OverlayCapabilities { crate::sync::lock_unpoisoned(&self.native).1 }
     fn set_exclude_from_capture(&self, exclude: bool) { self.request(|q| q.exclude_from_capture = Some(exclude)); }
@@ -249,6 +253,13 @@ impl<T: 'static> OverlayHandle<T> {
     /// at native creation (see `on_created`/`prewarm`); a new one with each window made.
     #[inline(always)]
     pub fn window_number(&self) -> Option<u32> { self.shared.core.window_number() }
+
+    /// The Windows HWND of the overlay's native window while it exists, for Win32 calls the
+    /// overlay does not make itself, such as capture, drop targets or IME. Available from
+    /// `on_created`; a new one with each window made. `None` before creation, after close and
+    /// on other platforms.
+    #[inline(always)]
+    pub fn native_window(&self) -> Option<isize> { self.shared.core.native_window() }
 
     /// Result of the native capture-exclusion request. Linux reports Unsupported.
     #[inline(always)]

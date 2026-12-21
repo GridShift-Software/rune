@@ -386,3 +386,17 @@ fn outside_handle_coalesces_latest_area_respects_close_and_delivers_press_callba
     assert_eq!(card2.outside_layer, Some(crate::WaylandLayer::Bottom));
     assert_eq!(card2.outside_hole_frame, crate::OutsideHoleFrame::Catcher);
 }
+
+#[test]
+fn native_window_reports_the_live_handle_until_close() {
+    let shared = Arc::new(Shared::<u32>::default());
+    let handle = OverlayHandle { shared: shared.clone() };
+    assert_eq!(handle.native_window(), None, "no window before creation");
+    shared.core.native_window.store(0x5150, std::sync::atomic::Ordering::Release);
+    assert_eq!(handle.native_window(), Some(0x5150));
+    shared.core.native_window.store(0, std::sync::atomic::Ordering::Release);
+    assert_eq!(handle.native_window(), None, "released windows are not reported");
+    shared.core.native_window.store(0x5150, std::sync::atomic::Ordering::Release);
+    handle.close();
+    assert_eq!(handle.native_window(), None, "a closed overlay reports no window");
+}
