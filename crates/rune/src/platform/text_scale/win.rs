@@ -51,14 +51,27 @@ pub(super) fn read_ui_settings() -> Option<f32> {
 }
 
 pub(super) fn follow(window: &Arc<Window>) {
+    track(window);
+    crate::platform::win32::winrt::ensure_ui_settings_watch();
+}
+
+/// Redraws `window` when a settings broadcast changes the scale, without the WinRT subscription
+/// [`follow`] also starts.
+pub(super) fn track(window: &Arc<Window>) {
     let weak = Arc::downgrade(window);
     let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
     windows.retain(|w| w.strong_count() > 0);
     if !windows.iter().any(|w| w.ptr_eq(&weak)) {
         windows.push(weak);
     }
-    drop(windows);
-    crate::platform::win32::winrt::ensure_ui_settings_watch();
+}
+
+/// Reads the scale again after a settings broadcast: changing the text size also changes the
+/// non-client fonts, which Windows announces.
+pub(super) fn on_setting_change() {
+    if store(read_registry().unwrap_or(DEFAULT)) {
+        redraw_windows();
+    }
 }
 
 pub(super) fn attach_ui_settings(settings: &crate::platform::win32::win_com::ui_settings::UISettings) {

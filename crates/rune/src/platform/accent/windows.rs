@@ -59,6 +59,19 @@ pub(super) fn try_windows_accent_from_rgba8_with_selection(
     }
 }
 
+/// `[AccentDark1, AccentLight2]`, the light and dark readings of [`try_windows_accent_from_rgba8`],
+/// from the bytes of `AccentPalette`. The palette leaves alpha at 255 for every accent shade; one
+/// that does not, or is short, is not the format this knows.
+pub(super) fn accent_palette_colors(palette: &[u8]) -> Option<[[u8; 4]; 2]> {
+    const LIGHT2: usize = 1;
+    const DARK1: usize = 4;
+    let shades = palette.as_chunks::<4>().0;
+    if shades.len() < 7 || shades[..7].iter().any(|shade| shade[3] != 0xff) {
+        return None;
+    }
+    Some([shades[DARK1], shades[LIGHT2]])
+}
+
 /// Like [`try_windows_accent_from_rgba8`], falling back to [`SystemAccent::DEFAULT`] when either
 /// WinRT colour reading is unavailable.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -138,7 +151,7 @@ pub(super) use live::read;
 #[cfg(target_os = "windows")]
 pub(crate) use live::attach_ui_settings;
 #[cfg(target_os = "windows")]
-pub(super) use live::{current, follow, refresh, reread};
+pub(super) use live::{current, follow, refresh, reread, track};
 
 #[cfg(target_os = "windows")]
 mod live {
@@ -169,9 +182,23 @@ mod live {
         )
     }
 
+    /// The palette Windows keeps for the accent, `Explorer\Accent\AccentPalette`: eight RGBA8
+    /// colours from `AccentLight3` to `AccentDark3` and one unrelated entry, the same values
+    /// `UISettings::GetColorValue` returns for them. Reading it costs microseconds, where
+    /// activating `UISettings` costs about 3 ms on the UI thread and loads and pins
+    /// `Windows.UI.dll` and `twinapi.appcore.dll`.
+    fn read_registry() -> Option<SystemAccent> {
+        let palette = rune_core::win_reg::CURRENT_USER
+            .open(r"Software\Microsoft\Windows\CurrentVersion\Explorer\Accent")
+            .ok()?
+            .get_bytes("AccentPalette")
+            .ok()?;
+        let [light, dark] = super::accent_palette_colors(&palette)?;
+        try_windows_accent_from_rgba8_with_selection(Some(light), Some(dark), Some(read_highlight_colorref()))
+    }
+
     pub(in super::super) fn read() -> Option<SystemAccent> {
-        let settings = crate::platform::win32::winrt::shared_ui_settings()?;
-        read_from(settings)
+        read_registry().or_else(|| read_from(crate::platform::win32::winrt::shared_ui_settings()?))
     }
 
     pub(in super::super) fn current() -> SystemAccent {
@@ -200,14 +227,19 @@ mod live {
     }
 
     pub(in super::super) fn follow(window: &Arc<Window>) {
+        track(window);
+        crate::platform::win32::winrt::ensure_ui_settings_watch();
+    }
+
+    /// Redraws `window` when a settings broadcast changes the accent, without the WinRT
+    /// subscription [`follow`] also starts.
+    pub(in super::super) fn track(window: &Arc<Window>) {
         let weak = Arc::downgrade(window);
         let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
         windows.retain(|w| w.strong_count() > 0);
         if !windows.iter().any(|w| w.ptr_eq(&weak)) {
             windows.push(weak);
         }
-        drop(windows);
-        crate::platform::win32::winrt::ensure_ui_settings_watch();
     }
 
     pub(crate) fn attach_ui_settings(settings: &crate::platform::win32::win_com::ui_settings::UISettings) {

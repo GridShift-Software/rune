@@ -219,6 +219,13 @@ pub(crate) fn follow(window: &std::sync::Arc<winit::window::Window>) {
     let _ = window;
 }
 
+/// [`follow`] for a CPU layered overlay: settings broadcasts reach its window anyway, and the
+/// WinRT subscription would load several DLLs into a process kept small on purpose.
+#[cfg(target_os = "windows")]
+pub(crate) fn track(window: &std::sync::Arc<winit::window::Window>) {
+    windows::track(window);
+}
+
 /// Re-reads the Windows accent after a matching `WM_SETTINGCHANGE` (`"ImmersiveColorSet"` or
 /// generic `lParam == 0`) broadcast and asks every tracked window to redraw when it changed.
 #[cfg(target_os = "windows")]

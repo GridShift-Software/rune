@@ -138,10 +138,10 @@ impl OverlayCore {
         super::subscribe_cpu_window(
             &window,
             crate::window::displays::track,
-            crate::platform::text_scale::follow,
+            crate::platform::text_scale::track,
         );
-        crate::platform::accent::follow(&window);
-        crate::platform::scroll_bars::follow(&window);
+        crate::platform::accent::track(&window);
+        crate::platform::scroll_bars::track(&window);
         crate::platform::preferences::follow_windows_dark(&window);
         self.dark = crate::window::resolve_window_dark(
             None,

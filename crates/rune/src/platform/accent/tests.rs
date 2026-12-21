@@ -437,6 +437,22 @@ fn env_defaults_selection_color_memo_invalidation_and_core_sizes() {
     assert_eq!(memo_runs.get(), 3);
 }
 
+#[test]
+fn accent_palette_gives_the_two_shades_ui_settings_would() {
+    // `AccentPalette` for the default blue, and what `UISettings` returned beside it.
+    let palette = [
+        45, 163, 253, 255, 7, 147, 255, 255, 0, 134, 237, 255, 0, 120, 212, 255, 0, 105, 186, 255, 0,
+        91, 160, 255, 0, 70, 124, 255, 136, 23, 152, 0,
+    ];
+    let dark1 = [0, 105, 186, 255];
+    let light2 = [7, 147, 255, 255];
+    assert_eq!(super::windows::accent_palette_colors(&palette), Some([dark1, light2]));
+    assert_eq!(super::windows::accent_palette_colors(&palette[..24]), None, "a short palette");
+    let mut unknown = palette;
+    unknown[3] = 0;
+    assert_eq!(super::windows::accent_palette_colors(&unknown), None, "an unknown format");
+}
+
 #[cfg(target_os = "windows")]
 #[test]
 fn windows_ui_settings_reads_valid_accent_on_calling_and_worker_thread() {

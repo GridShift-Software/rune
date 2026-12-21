@@ -58,19 +58,20 @@ pub(super) fn read_ui_settings() -> Option<bool> {
     settings.auto_hide_scroll_bars().ok()
 }
 
-pub(super) fn watch() {
+pub(super) fn follow(window: &Arc<Window>) {
+    track(window);
     crate::platform::win32::winrt::ensure_ui_settings_watch();
 }
 
-pub(super) fn follow(window: &Arc<Window>) {
+/// Redraws `window` when a settings broadcast changes the preference, without the WinRT
+/// subscription [`follow`] also starts.
+pub(super) fn track(window: &Arc<Window>) {
     let weak = Arc::downgrade(window);
     let mut windows = WINDOWS.lock().unwrap_or_else(|e| e.into_inner());
     windows.retain(|w| w.strong_count() > 0);
     if !windows.iter().any(|w| w.ptr_eq(&weak)) {
         windows.push(weak);
     }
-    drop(windows);
-    watch();
 }
 
 pub(super) fn attach_ui_settings(settings: &crate::platform::win32::win_com::ui_settings::UISettings) {

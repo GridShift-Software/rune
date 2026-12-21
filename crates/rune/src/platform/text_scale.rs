@@ -313,6 +313,17 @@ fn platform_cached() -> f32 { DEFAULT }
 
 // ── Windows ───────────────────────────────────────────────────────────────────────────────────────
 
+/// [`follow`] for a CPU layered overlay, which settings broadcasts reach without WinRT.
+#[cfg(target_os = "windows")]
+pub(crate) fn track(window: &std::sync::Arc<winit::window::Window>) {
+    win::track(window);
+}
+
+#[cfg(target_os = "windows")]
+pub(crate) fn on_windows_setting_change() {
+    win::on_setting_change();
+}
+
 #[cfg(target_os = "windows")]
 pub(crate) fn attach_windows_ui_settings(settings: &crate::platform::win32::win_com::ui_settings::UISettings) {
     win::attach_ui_settings(settings);

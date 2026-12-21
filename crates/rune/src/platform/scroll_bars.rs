@@ -353,15 +353,14 @@ pub(crate) fn reread() -> SystemScrollBars {
 }
 
 /// Starts following OS scroll-bar preference changes (`NSPreferredScrollerStyleDidChangeNotification`
-/// on macOS; `UISettings::AutoHideScrollBarsChanged` off the UI thread on Windows; the shared
-/// XDG Settings portal watcher on Linux), once per process: each change updates the cached
-/// preference and asks every window to redraw, which hands it to its runtime. Main thread.
+/// on macOS; the shared XDG Settings portal watcher on Linux), once per process: each change
+/// updates the cached preference and asks every window to redraw, which hands it to its runtime.
+/// Main thread. On Windows a window subscribes when it is made ([`follow`]), so an app that has
+/// none, or only CPU layered overlays ([`track`]), never loads WinRT.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn watch() {
     #[cfg(target_os = "macos")]
     mac::watch();
-    #[cfg(target_os = "windows")]
-    win::watch();
     #[cfg(target_os = "linux")]
     linux::watch();
 }
@@ -373,6 +372,12 @@ pub(crate) fn follow(window: &std::sync::Arc<winit::window::Window>) {
     win::follow(window);
     #[cfg(not(target_os = "windows"))]
     let _ = window;
+}
+
+/// [`follow`] for a CPU layered overlay, which settings broadcasts reach without WinRT.
+#[cfg(target_os = "windows")]
+pub(crate) fn track(window: &std::sync::Arc<winit::window::Window>) {
+    win::track(window);
 }
 
 /// Refreshes Windows' cached scroll-bar preference on `WM_SETTINGCHANGE` and requests redraws
