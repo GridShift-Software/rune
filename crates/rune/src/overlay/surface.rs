@@ -291,6 +291,7 @@ pub(in crate::overlay) fn apply_attached_gpu_renderer(
 #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
 pub(in crate::overlay) fn apply_attached_cpu_renderer(rt: &mut RuntimeCore) {
     rt.set_renderer_kind(crate::RendererKind::Cpu);
+    rt.images.set_exact_pages(true);
     rt.set_render_tier(Some(crate::RenderTier::SoftwareCpu));
     rt.set_gpu_adapter_info(None);
 }

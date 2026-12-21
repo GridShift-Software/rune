@@ -309,7 +309,17 @@ impl ImagePage {
     /// Creates a shelf or oversized page; when `full_shelf` is true (2nd+ shelf page once page 0
     /// has already filled), allocates all `IMAGE_ATLAS_SIZE` rows upfront to avoid growth spikes.
     pub(crate) fn new_with_shelf_rows(w: u32, h: u32, retain_cpu: bool, full_shelf: bool) -> Self {
-        let (width, height) = Self::initial_size_for(w, h, full_shelf);
+        Self::with_size(Self::initial_size_for(w, h, full_shelf), retain_cpu)
+    }
+
+    /// A CPU-backed page of exactly one `w × h` image, as an image wider than a shelf gets.
+    /// `w` must differ from `IMAGE_ATLAS_SIZE`, which marks a shelf page.
+    pub(crate) fn new_exact(w: u32, h: u32) -> Self {
+        debug_assert_ne!(w, IMAGE_ATLAS_SIZE);
+        Self::with_size((w, h), true)
+    }
+
+    fn with_size((width, height): (u32, u32), retain_cpu: bool) -> Self {
         let page_id = next_page_id();
         Self {
             width,

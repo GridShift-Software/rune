@@ -148,6 +148,8 @@ pub struct ImageAtlas {
     pub(super) free_pages: Vec<usize>,
     /// True whenever any page may retain non-empty CPU `data` or `deferred_gpu_only_releases`.
     pub(super) has_cpu_page_data: bool,
+    /// Whether an image may get a page of its own size (`set_exact_pages`).
+    pub(super) exact_pages: bool,
     /// Slots marked `touched = true` in the current frame (O(visible) end_frame).
     pub(super) touched_slots: Vec<crate::slots::SlotKey>,
     /// Slots marked `shown = true` in the last completed frame (O(visible) end_frame / checks).

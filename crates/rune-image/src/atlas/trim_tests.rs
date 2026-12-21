@@ -992,3 +992,34 @@ fn cross_page_rest_compaction_moves_page2_onto_page0_and_truncates_trailing_page
     assert!(gpu_pin.rest_with_moves().is_empty(), "non-reloadable released GPU-only slot must not relocate");
     assert_eq!(gpu_pin.place(&no_cb, [256.0; 2]).unwrap(), orig);
 }
+
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn exact_pages_hold_an_image_and_nothing_else() {
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Cpu);
+    atlas.set_exact_pages(true);
+    let cover = make_px(160, 160, [200, 40, 80, 255]);
+    let icons: Vec<_> = (0..12).map(|n| make_px(32, 32, [n * 9, 10, 20, 255])).collect();
+
+    let placed = atlas.place(&cover, [160.0, 160.0]).unwrap();
+    assert_eq!(placed.rect, [0, 0, 160, 160]);
+    assert_eq!((atlas.pages[0].width, atlas.pages[0].height), (160, 160));
+    assert_eq!(atlas.total_bytes(), 160 * 160 * 4, "a cover costs its own texels");
+    assert_eq!(&atlas.pages[0].data()[..4], &[200, 40, 80, 255]);
+
+    let pages: Vec<usize> = icons.iter().map(|icon| atlas.place(icon, [32.0, 32.0]).unwrap().page).collect();
+    assert_eq!(pages[..7], [1, 2, 3, 4, 5, 6, 7], "the first few images have pages of their own");
+    assert!(pages[7..].iter().all(|&page| page == 8), "the rest share one shelf page: {pages:?}");
+    assert_eq!(atlas.pages[8].width, IMAGE_ATLAS_SIZE);
+
+    // Unshown images give their pages back, and a new image takes the first free one.
+    for _ in 0..=UNSHOWN_GRACE_FRAMES + 1 {
+        atlas.place(&icons[0], [32.0, 32.0]).unwrap();
+        atlas.end_frame();
+    }
+    assert!(!atlas.has_slot(&cover, 0));
+    let next = make_px(100, 80, [1, 2, 3, 255]);
+    let again = atlas.place(&next, [100.0, 80.0]).unwrap();
+    assert_eq!((atlas.pages[again.page].width, atlas.pages[again.page].height), (100, 80));
+}

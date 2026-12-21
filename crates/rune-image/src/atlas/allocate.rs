@@ -11,6 +11,12 @@ use super::{
 };
 use crate::slots::SlotKey;
 
+/// Pages a CPU-drawn atlas may give to one image each before it packs images onto shelves.
+const EXACT_PAGES: usize = 8;
+/// An image longer than this on either side gets a page of its own even beside a shelf page, which
+/// it would grow by whole 1024-texel rows.
+const SMALL_SIDE: u32 = 64;
+
 fn standalone_page_source_id(page: &ImagePage) -> Option<u64> {
     page.block_meta()
         .map(|m| m.source_id)
@@ -199,7 +205,49 @@ impl ImageAtlas {
             .any(|(idx, page)| skip != Some(idx) && page.is_shelf())
     }
 
+    /// Lets images have pages of their own size, for a surface that never leaves the CPU painter.
+    /// Such a page is only its texels, with no texture switch to save by packing: a 160 × 160
+    /// cover takes 100 KiB where a shelf page takes 1 MiB, and four icons 36 KiB where one takes
+    /// 256 KiB. Many small images still share a shelf. A window that opens on the CPU and moves to
+    /// the GPU leaves this off, so its images arrive there packed.
+    pub fn set_exact_pages(&mut self, on: bool) {
+        self.exact_pages = on;
+    }
+
+    fn wants_exact_page(&self, w: u32, h: u32) -> bool {
+        self.exact_pages
+            && self.backing == Backing::Cpu
+            && w < IMAGE_ATLAS_SIZE
+            && h <= IMAGE_ATLAS_SIZE
+            && self.active_non_standalone_pages() < EXACT_PAGES
+            && (w.max(h) > SMALL_SIDE || !self.has_active_shelf_page(None))
+    }
+
+    fn allocate_exact(&mut self, w: u32, h: u32) -> Option<(usize, u32, u32, bool)> {
+        let mut page = ImagePage::new_exact(w, h);
+        let (x, y, disjoint) = page.allocate(w, h)?;
+        let at = match self.pages.iter().position(|page| !page.is_active()) {
+            Some(free) => {
+                self.pages[free] = page;
+                free
+            }
+            None => {
+                self.pages.push(page);
+                self.pages.len() - 1
+            }
+        };
+        self.has_cpu_page_data = true;
+        self.budget_pages_dirty = true;
+        self.mark_page_dirty(at);
+        Some((at, x, y, disjoint))
+    }
+
     pub(super) fn allocate(&mut self, w: u32, h: u32) -> (usize, u32, u32, bool) {
+        if self.wants_exact_page(w, h)
+            && let Some(placed) = self.allocate_exact(w, h)
+        {
+            return placed;
+        }
         let full_shelf = self.has_active_shelf_page(None);
         let need_bytes = ImagePage::initial_bytes_for(w, h, full_shelf);
         let reclaim = self.active_non_standalone_pages() >= IMAGE_ATLAS_MAX_PAGES

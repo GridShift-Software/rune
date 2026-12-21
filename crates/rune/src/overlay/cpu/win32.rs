@@ -278,6 +278,7 @@ impl OverlayCore {
         {
             let rt = app.rt_mut();
             rt.set_renderer_kind(RendererKind::Gpu);
+            rt.images.set_exact_pages(false);
             crate::overlay::surface::clear_detached_render_tier(rt);
         }
         self.prepare(app, event_loop, showing);

@@ -37,6 +37,7 @@ impl Default for ImageAtlas {
             full_sync_epoch: 0,
             free_pages: Vec::new(),
             has_cpu_page_data: false,
+            exact_pages: false,
             touched_slots: Vec::new(),
             shown_slots: Vec::new(),
             touched_pages: Vec::new(),
