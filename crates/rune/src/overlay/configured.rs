@@ -303,8 +303,10 @@ impl<T: 'static> OverlaySpec<T> {
         /// Runs when the system wall clock, time zone, or sleep/wake boundary changes, like
         /// [`App::on_clock_change`](crate::App::on_clock_change).
         on_clock_change(f: fn(&mut T, crate::ClockChangeKind, &mut crate::Tx)) => runtime.on_clock_change;
-        /// Sets [`OverlayOptions::win32_message`]: on Windows, `hook` sees every message to the
-        /// overlay's window before Rune does. Call after [`Self::options`], which replaces it.
+        /// Sets [`OverlayOptions::win32_message`]: on Windows, `hook` sees messages to the
+        /// overlay's window before Rune's window procedure, after Rune's pop-up, accessibility
+        /// and IME filters (see the option for what those take). Call after [`Self::options`],
+        /// which replaces it.
         win32_message(hook: crate::Win32MessageHook) => options.win32_message;
     }
 
