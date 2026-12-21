@@ -37,7 +37,7 @@ pub(super) use scratch::ScratchPoolStats;
 pub(super) use shadow_spans::{safe_solid_radii, ulp_pad};
 
 use super::backdrop;
-use super::bin::{Barrier, Bins, Solid, TILE_H, TILE_W, interior};
+use super::bin::{Barrier, Bins, Solid, TILE_H, TILE_W, interior, intersect};
 use super::blend::{self, q};
 use super::cache::LayerCache;
 use super::effect::{self, CpuEffectHook, CpuEffectLayer, CpuEffectScratch};
@@ -486,13 +486,28 @@ impl Painter<'_, '_> {
         let gradient_row = kind == Kind::Gradient && i.params[0] <= 0.0;
         let (dither, srgb_blend) = (self.dither_on(), self.scene.srgb_blend);
         let dither_grad_span = gradient_row && dither && i.fill != i.uv;
+        // The box's own outline, whatever inner box of a border `solid` is. A colour that isn't
+        // finite isn't clear at no coverage, so its box is shaded whole.
+        let finite = || i.fill.iter().chain(&i.border).chain(&i.uv).all(|v| v.is_finite());
+        let outline = solid.filter(|s| s.radii != [0.0; 4] && finite()).map(|_| Solid {
+            edges: [i.rect[0], i.rect[1], i.rect[0] + i.rect[2], i.rect[1] + i.rect[3]],
+            radii: i.radii,
+            inset: 0.0,
+        });
         let segs = self.segments(r, solid, clip);
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             if seg.vis.is_empty() { continue; }
             let py = y as f32 + 0.5;
             let row_alpha = seg.row_alpha(clip, py);
             if row_alpha <= 0.0 { continue; }
-            let (whole, (ia, ib)) = (seg.whole, seg.solid);
+            let (whole, mut inside, mut touched) = (seg.whole, seg.solid, (r[0], r[2]));
+            // A segment holds for a run of rows, so it leaves a corner's square out whole. On a
+            // row of its own only the few pixels the arc crosses need their distance taken.
+            if let (Some(s), Some(o)) = (&solid, &outline) && o.bends(py) {
+                inside = centres(intersect(s.row(py), whole), r[0], r[2]);
+                touched = centres(o.touched(py, i.params[2].max(shader_consts::SOFT_MIN)), r[0], r[2]);
+            }
+            let (ia, ib) = inside;
             let c = if gradient_row {
                 let t = ((py - i.rect[1]) / i.rect[3].max(1.0)).clamp(0.0, 1.0);
                 std::array::from_fn(|ch| i.fill[ch] * (1.0 - t) + i.uv[ch] * t)
@@ -500,6 +515,8 @@ impl Painter<'_, '_> {
             let span_c = if row_alpha == 1.0 { c } else { c.map(|v| v * row_alpha) };
             if kind == Kind::Radial && shade::linear_row_outside(i, py, r[0] as f32 + 0.5, r[2] as f32 - 0.5) { continue; }
             for (va, vb) in seg.vis.iter() {
+                let (va, vb) = (va.max(touched.0), vb.min(touched.1));
+                if vb <= va { continue; }
                 for x in va..ia.clamp(va, vb) { self.pixel(i, kind, clip, whole, row_alpha, x, y); }
                 if kind == Kind::Radial {
                     // A gradient's colour moves along the span; only its coverage is whole there.

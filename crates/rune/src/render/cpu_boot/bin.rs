@@ -692,6 +692,65 @@ impl Solid {
         let b = x1 - if rr > 0.0 && near <= rr + mid_eps { rr.max(t) } else { t };
         (a, b)
     }
+
+    /// Whether the row with centre `y` crosses one of the round corners [`Self::span`] leaves out
+    /// whole, and [`Self::row`] follows.
+    pub(super) fn bends(&self, y: f32) -> bool {
+        let r = self.radii.iter().fold(0.0f32, |a, &r| a.max(r));
+        r > 0.0 && (y - self.edges[1]).min(self.edges[3] - y) < r
+    }
+
+    /// The radii at row `y`'s left and right, how far the row is in from the edge they round, and
+    /// how much a rounding of the shader's own distance may add up to there. `None` at
+    /// mid-height, where that rounding decides which corners the shader takes.
+    fn corners_at(&self, y: f32) -> Option<(f32, f32, f32, f32)> {
+        let [x0, y0, x1, y1] = self.edges;
+        let m = ((x1 - x0) * 0.5).min((y1 - y0) * 0.5);
+        let mid_y = y0 + (y1 - y0) * 0.5;
+        let far = y0.abs().max(y1.abs());
+        let mid_eps = far * (4.0 * f32::EPSILON);
+        let spare = 1.0 / 128.0 + (far + x0.abs().max(x1.abs())) * (8.0 * f32::EPSILON);
+        if y < mid_y - mid_eps {
+            Some((self.radii[0].min(m), self.radii[1].min(m), y - y0, spare))
+        } else if y > mid_y + mid_eps {
+            Some((self.radii[3].min(m), self.radii[2].min(m), y1 - y, spare))
+        } else {
+            None
+        }
+    }
+
+    /// [`Self::span`] for one row alone, with its round corners followed along their arcs: still
+    /// only centres at least `inset` inside the box. Most of the square `span` gives up at a
+    /// corner is inside the arc.
+    pub(super) fn row(&self, y: f32) -> (f32, f32) {
+        let (a, b) = self.span(y);
+        let [x0, y0, x1, y1] = self.edges;
+        if y - y0 < self.inset || y1 - y < self.inset { return EMPTY; }
+        let Some((rl, rr, near, spare)) = self.corners_at(y) else { return (a, b) };
+        let arc = |r: f32| {
+            // `span` gives the square up to a rounding past the arc's centre, so this follows it
+            // as far.
+            let (dy, reach) = ((r - near).max(0.0), r - self.inset - spare);
+            let k = reach * reach - dy * dy;
+            (near <= r + spare && reach > 0.0 && k > 0.0).then(|| r - k.sqrt())
+        };
+        (arc(rl).map_or(a, |v| a.min(x0 + v)), arc(rr).map_or(b, |v| b.max(x1 - v)))
+    }
+
+    /// Every centre on row `y` whose signed distance may be under `out`: the box has no coverage
+    /// beside them when that is where its edge has faded out.
+    pub(super) fn touched(&self, y: f32, out: f32) -> (f32, f32) {
+        let [x0, _, x1, _] = self.edges;
+        let Some((rl, rr, near, spare)) = self.corners_at(y) else { return (f32::NEG_INFINITY, f32::INFINITY) };
+        let arc = |r: f32| {
+            let (dy, reach) = (r - near, r + out + spare);
+            // A continuous corner's distance is off its box's straight sides too, by a little.
+            if r < 0.0 { return f32::NEG_INFINITY; }
+            if r == 0.0 || dy <= 0.0 { return -out - spare; }
+            r - (reach * reach - dy * dy).max(0.0).sqrt()
+        };
+        (x0 + arc(rl), x1 - arc(rr))
+    }
 }
 
 pub(super) const EMPTY: (f32, f32) = (f32::INFINITY, f32::NEG_INFINITY);

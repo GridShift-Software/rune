@@ -1,5 +1,6 @@
 use super::super::{CpuPainter, Scene, Target, paint};
-use super::{Bins, BinsScratch, Show, plan_layers, plan_layers_into};
+use super::super::shade::sd_rounded;
+use super::{Bins, BinsScratch, Show, Solid, plan_layers, plan_layers_into};
 use crate::pixels::ImageAtlas;
 use crate::render::{Instance, KIND_BACKDROP_BLUR, KIND_RECT, LayerSpec, NO_CLIP};
 use crate::text::Atlas;
@@ -31,6 +32,48 @@ fn painted(instances: &[Instance]) -> Vec<[[u8; 4]; 2]> {
     paint(&scene, &mut Target::new(&mut out, SIZE.0, SIZE.1), 2).expect("paint paints the frame");
     frames.push([at(&out, 4, 4), at(&out, 40, 20)]);
     frames
+}
+
+/// `Solid::row` and `Solid::touched` against the distance the shader takes at each pixel centre.
+#[test]
+fn round_corner_rows_hold_against_the_shaders_distance() {
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = |lo: f32, hi: f32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        lo + (hi - lo) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+    };
+    for case in 0..6000 {
+        let whole = case % 3 == 0;
+        let at = |v: f32| if whole { v.round() } else { v };
+        let (x, y, w, h) = (at(next(-30.0, 3000.0)), at(next(-30.0, 1600.0)), at(next(1.0, 180.0)), at(next(1.0, 90.0)));
+        let radii: [f32; 4] = std::array::from_fn(|_| match next(0.0, 6.0) as u32 {
+            0 => 0.0,
+            1 => -next(0.0, 40.0),
+            _ => next(0.0, 60.0),
+        });
+        let inset = if case % 2 == 0 { 0.5 } else { next(0.5, 5.0) };
+        let solid = Solid { edges: [x, y, x + w, y + h], radii, inset };
+        let half = [w * 0.5, h * 0.5];
+        for row in y.floor() as i32 - 1..=(y + h).ceil() as i32 {
+            let py = row as f32 + 0.5;
+            let ((a, b), (sa, sb), (ta, tb)) = (solid.row(py), solid.span(py), solid.touched(py, 0.5));
+            for col in x.floor() as i32 - 1..=(x + w).ceil() as i32 {
+                let px = col as f32 + 0.5;
+                let d = sd_rounded([px - (x + half[0]), py - (y + half[1])], half, radii);
+                let (inside, plain) = (px >= a && px <= b, px >= sa && px <= sb);
+                let label = || format!("case {case} at {px},{py}: distance {d}, {solid_edges:?} {radii:?} inset {inset}", solid_edges = solid.edges);
+                // What `span` takes in along a straight side is right to a rounding, as ever.
+                assert!(!inside || plain || d <= -inset, "whole where it isn't: {}", label());
+                assert!(inside || !plain, "less than the plain span: {}", label());
+                assert!((px >= ta && px <= tb) || d >= 0.5, "untouched where it isn't: {}", label());
+                if radii.iter().all(|&r| r >= 0.0) && (py - (y + half[1])).abs() > 0.01 {
+                    assert!(inside || d > -inset - 0.05, "left out: {}", label());
+                }
+            }
+        }
+    }
 }
 
 /// A layer opened after the frame's first instance and never closed draws nothing, and what came
