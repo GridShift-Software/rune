@@ -4,9 +4,14 @@ use super::super::bin::Show;
 use super::super::blend;
 use super::super::cache;
 use super::super::shade::Clip;
-use super::segments::{centres, row_segments};
+use super::segments::{Ranges, centres, row_segments};
 use super::{Painter, Scratch, TILE_PX, f16x4, hole_alpha};
 use crate::render::Instance;
+
+/// The pixels of `vis` beside `[fa, fb)`, which a row at a time has drawn.
+fn beside(vis: &Ranges, fa: u32, fb: u32) -> impl Iterator<Item = u32> + '_ {
+    vis.iter().flat_map(move |(a, b)| (a..fa.clamp(a, b)).chain(fb.max(fa).clamp(a, b)..b))
+}
 
 impl Painter<'_, '_> {
     /// A layer drawn to its own target begins: a cleared scratch tile.
@@ -83,7 +88,7 @@ impl Painter<'_, '_> {
                 }
             }
             let skip_zero_px = mode.preserves_transparent_source();
-            for x in vis.iter().flat_map(|(a, b)| a..b).filter(|&x| x < fa || x >= fb) {
+            for x in beside(vis, fa, fb) {
                 let s = self.layers[self.depth].px[self.slot(x, y)];
                 if skip_zero_px && s == [0.0; 4] { continue; }
                 let px = x as f32 + 0.5;
@@ -163,7 +168,7 @@ impl Painter<'_, '_> {
                         }
                     }
                 }
-                for x in vis.iter().flat_map(|(a, b)| a..b).filter(|&x| x < fa || x >= fb) {
+                for x in beside(vis, fa, fb) {
                     let sx = i64::from(x) - ox;
                     if sx < 0 || sx >= src_w as i64 { continue; }
                     let at = row_off + sx as usize * 4;

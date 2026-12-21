@@ -376,6 +376,25 @@ fn overlap_rect(a: &Instance, b: &Instance, dx: i32, dy: i32, size: (u32, u32)) 
     ]
 }
 
+/// Whether most of the frame is in layers that fade: nothing in them draws what it drew before,
+/// wherever it went, and finding that out paint by paint costs more than the pixels moved save.
+fn mostly_fading(old: &[Instance], new: &[Instance]) -> bool {
+    let mut before = old.iter().filter(|i| i.kind() == Some(Kind::Layer));
+    // How deep inside a fading layer the walk is, and how many paints it met there.
+    let (mut fades, mut inside) = (0usize, 0usize);
+    for i in new {
+        match i.kind() {
+            Some(Kind::Layer) => {
+                let same = before.next().is_some_and(|b| b.fill.map(f32::to_bits) == i.fill.map(f32::to_bits));
+                if fades > 0 || !same { fades += 1; }
+            }
+            Some(Kind::LayerEnd) => fades = fades.saturating_sub(1),
+            _ => inside += usize::from(fades > 0),
+        }
+    }
+    inside * 2 > new.len()
+}
+
 fn vote_axis(old: &[Instance], scene: &Scene<'_>, scratch: &mut ScrollScratch, axis: Axis) -> Option<(i32, i32, [u32; 4])> {
     let voter = |i: &Instance| matches!(i.kind(), Some(Kind::Glyph | Kind::Rect));
     scratch.by_key.clear();
@@ -435,6 +454,7 @@ pub(super) fn plan<'a>(
     scratch.used_since_trim = true;
     if prev.bins.cols != bins.cols || prev.bins.rows != bins.rows { return None; }
     let old = &prev.instances;
+    if mostly_fading(old, scene.instances) { return None; }
     let (dx, dy, rect) = vote_axis(old, scene, scratch, Axis::Vertical)
         .or_else(|| vote_axis(old, scene, scratch, Axis::Horizontal))
         .or_else(|| vote_axis(old, scene, scratch, Axis::Both))?;

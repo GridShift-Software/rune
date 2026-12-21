@@ -152,11 +152,11 @@ pub(super) fn composite_row_by_sse2(row: &mut [u8], src: &[[f32; 4]], opacity: f
     unsafe {
         let k = _mm_set1_ps(opacity);
         for (p, s) in row.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<4>().0) {
-            if *s == [[0.0; 4]; 4] { continue; }
-            let mut t0 = _mm_mul_ps(_mm_loadu_ps(s[0].as_ptr()), k);
-            let mut t1 = _mm_mul_ps(_mm_loadu_ps(s[1].as_ptr()), k);
-            let mut t2 = _mm_mul_ps(_mm_loadu_ps(s[2].as_ptr()), k);
-            let mut t3 = _mm_mul_ps(_mm_loadu_ps(s[3].as_ptr()), k);
+            let t = [_mm_loadu_ps(s[0].as_ptr()), _mm_loadu_ps(s[1].as_ptr()), _mm_loadu_ps(s[2].as_ptr()), _mm_loadu_ps(s[3].as_ptr())];
+            // Clear texels leave their pixels as they are.
+            let any = _mm_or_ps(_mm_or_ps(t[0], t[1]), _mm_or_ps(t[2], t[3]));
+            if _mm_movemask_ps(_mm_cmpneq_ps(any, _mm_setzero_ps())) == 0 { continue; }
+            let [mut t0, mut t1, mut t2, mut t3] = [_mm_mul_ps(t[0], k), _mm_mul_ps(t[1], k), _mm_mul_ps(t[2], k), _mm_mul_ps(t[3], k)];
             _MM_TRANSPOSE4_PS(&mut t0, &mut t1, &mut t2, &mut t3);
             blend_quad_sse2(p, t0, t1, t2, t3);
         }
@@ -312,7 +312,13 @@ pub(super) unsafe fn composite_row_by_avx2(row: &mut [u8], src: &[[f32; 4]], opa
     unsafe {
         let k = _mm_set1_ps(opacity);
         for (p, s) in row.as_chunks_mut::<32>().0.iter_mut().zip(src.as_chunks::<8>().0) {
-            if *s == [[0.0; 4]; 8] { continue; }
+            let at = s.as_ptr().cast::<f32>();
+            // Clear texels leave their pixels as they are.
+            let any = _mm256_or_ps(
+                _mm256_or_ps(_mm256_loadu_ps(at), _mm256_loadu_ps(at.add(8))),
+                _mm256_or_ps(_mm256_loadu_ps(at.add(16)), _mm256_loadu_ps(at.add(24))),
+            );
+            if _mm256_testz_si256(_mm256_castps_si256(any), _mm256_castps_si256(any)) != 0 { continue; }
             let mut l0 = _mm_mul_ps(_mm_loadu_ps(s[0].as_ptr()), k);
             let mut l1 = _mm_mul_ps(_mm_loadu_ps(s[1].as_ptr()), k);
             let mut l2 = _mm_mul_ps(_mm_loadu_ps(s[2].as_ptr()), k);
