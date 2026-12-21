@@ -525,6 +525,7 @@ impl HeadlessOverlay {
             return changes;
         }
         let _taken_hidden = self.host.app.take_after_hidden();
+        self.host.app.stage_after_presented();
         let _taken_presented = self.host.app.take_after_presented();
         let _updates = self.host.app.drain_updates();
 

@@ -295,6 +295,15 @@ impl<T: 'static> Overlay<T> {
     }
 
     pub(in crate::overlay) fn sync_after_presented(&mut self) {
+        self.stage_after_presented();
+        self.adopt_after_presented();
+    }
+
+    pub(in crate::overlay) fn stage_after_presented(&mut self) {
+        with_app!(self, |_core, app| app.stage_after_presented());
+    }
+
+    pub(in crate::overlay) fn adopt_after_presented(&mut self) {
         with_app!(self, |core, app| {
             if app.take_after_presented() && core.presence.drawing() {
                 core.dirty = true;

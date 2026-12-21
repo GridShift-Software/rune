@@ -143,6 +143,7 @@ impl AnyHost for OverlayHost {
             return false;
         }
         self.core.clear_app_wake();
+        self.app.stage_after_presented();
         self.staged_requests = Some(std::mem::take(
             &mut *crate::sync::lock_unpoisoned(&self.core.shared.requests),
         ));

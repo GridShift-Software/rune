@@ -74,8 +74,11 @@ impl OverlayCore {
     }
 
     /// Reports `ids` claimed by a frame that `UpdateLayeredWindowIndirect` has already handed to
-    /// the compositor. A CPU layered present is synchronous, so these callbacks run for the frame
-    /// they were registered on instead of a turn (and usually a frame) later.
+    /// the compositor. A CPU layered present is synchronous, so these callbacks run right after it
+    /// instead of a turn later. Handle callbacks reach a frame only through the request pass, which
+    /// first applies every request queued before them (a resize included), so the frame that
+    /// claims them already shows those requests. A show paints inside that pass, and claims the
+    /// callbacks queued with it.
     #[cfg(target_os = "windows")]
     pub(super) fn deliver_layered_presented(&mut self, app: &mut dyn OverlayApp, ids: Vec<u64>) {
         if ids.is_empty() {

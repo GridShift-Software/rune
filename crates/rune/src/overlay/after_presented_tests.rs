@@ -574,3 +574,23 @@ fn discard_on_hidden_fading_occluded_or_closing_overlay_does_not_schedule_retry(
     assert!(overlay.after_presented.is_empty());
     assert_eq!(wakes.load(Ordering::Relaxed), 0, "closing callback must not schedule a retry wake");
 }
+
+#[test]
+fn a_callback_queued_after_the_request_snapshot_waits_for_the_next_one() {
+    let (mut overlay, handle, _wakes) = make_overlay();
+    overlay.mark_shown_for_test();
+
+    handle.after_presented(|s, outcome, _| s.outcomes.push(("first", outcome)));
+    overlay.stage_after_presented();
+    // The snapshot is taken: this resize, and the callback that follows it, belong to the next.
+    handle.resize((60.0, 30.0));
+    handle.after_presented(|s, outcome, _| s.outcomes.push(("second", outcome)));
+
+    overlay.adopt_after_presented();
+    assert_eq!(overlay.rt.core_mut().take_after_presented().len(), 1, "only the staged callback");
+    overlay.adopt_after_presented();
+    assert!(!overlay.rt.core().has_pending_after_presented(), "nothing more was staged");
+
+    overlay.sync_after_presented();
+    assert_eq!(overlay.rt.core_mut().take_after_presented().len(), 1, "the next pass takes it");
+}

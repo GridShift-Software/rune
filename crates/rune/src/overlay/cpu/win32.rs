@@ -271,9 +271,10 @@ impl OverlayCore {
         else { self.sync_origin(app.rt_mut(), &window); }
         self.rescale_cpu(app, crate::window::backing_scale(&window));
         if let Some(cpu) = self.cpu.as_mut() { cpu.engine.invalidate_full(); }
+        // This frame already shows every request taken with the show: it claims their callbacks.
+        app.take_after_presented();
         let now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, now, false);
-        app.take_after_presented();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
             self.apply_content_resize_cpu(app, Some(event_loop), next);
         }
@@ -460,7 +461,6 @@ impl OverlayCore {
         self.meter.redraw(true);
         let frame_now = crate::time::now();
         let (animating, _dt) = frame::step(app, &mut self.clock, frame_now, false);
-        app.take_after_presented();
         let _ = app.rt_mut().take_hold_frame();
         self.reset_frame_hold();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
