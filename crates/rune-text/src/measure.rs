@@ -111,17 +111,19 @@ struct Measurer {
     calls: u32,
 }
 
+// The text systems here are boxed. One is 9 KiB, and a thread's storage is copied out whole for
+// every thread the process starts, those of the system's own thread pool and COM included.
 thread_local! {
-    static MEASURER: RefCell<Option<Measurer>> = const { RefCell::new(None) };
+    static MEASURER: RefCell<Option<Box<Measurer>>> = const { RefCell::new(None) };
     /// This thread's [`with_families`] or [`with_fonts`] state: a private copy that notes land in.
     static OVERRIDE: RefCell<Option<Fonts>> = const { RefCell::new(None) };
     /// The fonts and families this thread's own [`TextSystem`]s were built or updated with.
     static THREAD_FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) };
     /// The text system of the window or overlay whose setup or view is running on this thread (`lend`), if any.
-    static LENT: RefCell<Option<TextSystem>> = const { RefCell::new(None) };
+    static LENT: RefCell<Option<Box<TextSystem>>> = const { RefCell::new(None) };
     /// Recycled empty placeholder swapped into `text` during `lend` (allocated at most once per
     /// thread so steady-state `lend` does 0 allocations and 0 `SHAPER_GAUGE_LOCK` acquisitions).
-    static LENT_DUMMY: RefCell<Option<TextSystem>> = const { RefCell::new(None) };
+    static LENT_DUMMY: RefCell<Option<Box<TextSystem>>> = const { RefCell::new(None) };
 }
 
 /// Drops this thread's fallback measurement `TextSystem` (when one was created) at rest.
@@ -144,32 +146,34 @@ pub(crate) fn rest() {
 /// Runs `f` (a window's or overlay's `setup` or view) with [`measure`] and the rest using
 /// `text`, the runtime's own text system, rather than this thread's copy. The copy loads every
 /// font and fallback again (a title with one Arabic or emoji character costs 6-30 ms its first
-/// time), and its shapes aren't the ones the window lays out. Moves `text` into thread-local
-/// storage for the duration of `f` and restores it on return or unwind.
+/// time), and its shapes aren't the ones the window lays out. Swaps `text` with the empty
+/// stand-in and holds it in thread-local storage for the duration of `f`; it comes back on
+/// return or unwind. Only pointers to either stay on the stack under `f`.
 #[doc(hidden)]
 pub fn lend<R>(text: &mut TextSystem, f: impl FnOnce() -> R) -> R {
     struct Restore<'a> {
         dest: &'a mut TextSystem,
-        previous: Option<TextSystem>,
+        previous: Option<Box<TextSystem>>,
     }
     impl Drop for Restore<'_> {
         fn drop(&mut self) {
             let previous = self.previous.take();
             let returned = LENT.with_borrow_mut(|slot| std::mem::replace(slot, previous));
-            if let Some(lent) = returned {
-                let dummy = std::mem::replace(self.dest, lent);
+            if let Some(mut lent) = returned {
+                std::mem::swap(self.dest, &mut *lent);
                 let _res = LENT_DUMMY.try_with(|cell| {
                     if let Ok(mut slot) = cell.try_borrow_mut() && slot.is_none() {
-                        *slot = Some(dummy);
+                        *slot = Some(lent);
                     }
                 });
             }
         }
     }
-    let dummy = LENT_DUMMY
+    let mut lent = LENT_DUMMY
         .with_borrow_mut(Option::take)
-        .unwrap_or_else(TextSystem::empty);
-    let previous = LENT.with_borrow_mut(|slot| slot.replace(std::mem::replace(text, dummy)));
+        .unwrap_or_else(|| Box::new(TextSystem::empty()));
+    std::mem::swap(text, &mut *lent);
+    let previous = LENT.with_borrow_mut(|slot| slot.replace(lent));
     let _restore = Restore { dest: text, previous };
     f()
 }
@@ -632,7 +636,7 @@ pub(super) fn with_text<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
                     text.apply_emoji_family(emoji_family.as_deref());
                     text.apply_script_fallbacks(&script_fallbacks);
                     text.apply_family_features(&family_features);
-                    *m = Some(Measurer { generation: epoch, fonts_generation, text, calls: 0 });
+                    *m = Some(Box::new(Measurer { generation: epoch, fonts_generation, text, calls: 0 }));
                 }
             }
         }
