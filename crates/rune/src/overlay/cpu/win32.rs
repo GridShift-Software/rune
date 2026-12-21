@@ -43,7 +43,7 @@ impl OverlayCore {
             app.has_compositor(),
             self.cpu_layered_failed,
         );
-        if choice == OverlayBackendChoice::GpuCompositorOverride && !self.compositor_override_logged {
+        if choice == OverlayBackendChoice::GpuCompositorOverride && !self.options.cpu_only && !self.compositor_override_logged {
             self.compositor_override_logged = true;
             let msg = format!(
                 "overlay {} requested RendererKind::Cpu together with a Compositor; \
@@ -60,6 +60,26 @@ impl OverlayCore {
             );
         }
         choice.is_cpu_layered()
+    }
+
+    /// A `cpu_only` overlay never gets a GPU backend. When selection did not pick the CPU layered
+    /// path, it reports the overlay unavailable with the reason instead and returns `true`; the
+    /// caller then makes no window, surface or device.
+    pub(in crate::overlay) fn refuses_gpu(&mut self, app: &mut dyn OverlayApp) -> bool {
+        if !self.options.cpu_only {
+            return false;
+        }
+        let reason = if !cfg!(feature = "cpu-boot") {
+            "it is CPU only, and this build has no CPU overlay path (the cpu-boot feature is off)"
+        } else if self.requested_renderer != RendererKind::Cpu {
+            "it is CPU only but asks for RendererKind::Gpu"
+        } else if app.has_compositor() {
+            "it is CPU only but has a Compositor, which draws on the GPU"
+        } else {
+            "it is CPU only and its CPU layered setup failed"
+        };
+        self.fail(app, reason.into());
+        true
     }
 
     pub(in crate::overlay) fn has_cpu(&self) -> bool {

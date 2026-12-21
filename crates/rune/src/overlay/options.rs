@@ -381,8 +381,10 @@ pub struct OverlayOptions {
     /// Windows: sees every message to the overlay's window before Rune does. Returning `Some`
     /// answers the message and Rune never sees it; `None` passes it on. Ignored elsewhere.
     pub win32_message: Option<Win32MessageHook>,
-    /// Windows, with `RendererKind::Cpu`: a failed CPU layered setup or first present makes the
-    /// overlay unavailable (`OverlayHandle::failure`) instead of falling back to a GPU device.
+    /// Windows: the overlay never makes a GPU device, at launch or later. Whatever would give it
+    /// a GPU backend makes it unavailable (`OverlayHandle::failure`, with the reason) instead: a
+    /// build without the `cpu-boot` feature, `RendererKind::Gpu`, a `Compositor`, or a failed CPU
+    /// layered setup or first present.
     pub cpu_only: bool,
 }
 
