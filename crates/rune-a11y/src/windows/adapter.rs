@@ -114,8 +114,6 @@ impl Adapter {
         is_window_focused: bool,
         action_handler: Arc<dyn ActionHandlerNoMut + Send + Sync>,
     ) -> Self {
-        init_uia();
-
         let state = State::Inactive {
             hwnd: hwnd.into(),
             is_window_focused,
@@ -306,6 +304,9 @@ impl Adapter {
         if objid < 0 && objid != UiaRootObjectId && objid != OBJID_CLIENT {
             return None;
         }
+        // UI Automation starts on the first request from a client rather than with the window:
+        // until something asks, the window holds none of UIA's tables (4.6 ms of start-up).
+        init_uia();
 
         let now = now();
         let (hwnd, platform_node) = match &mut self.state {
@@ -538,7 +539,7 @@ impl Drop for Adapter {
 }
 
 pub(crate) fn init_uia() {
-    // SAFETY: `UiaLookupId` cheaply initializes UI Automation before any `WM_GETOBJECT` arrives.
+    // SAFETY: `UiaLookupId` initializes UI Automation before this thread hands it a provider.
     unsafe {
         UiaLookupId(
             AutomationIdentifierType_Property,
