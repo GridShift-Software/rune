@@ -112,6 +112,11 @@ impl Win32Window {
         flags.set(WindowFlags::MINIMIZABLE, attributes.enabled_buttons.contains(WindowButtons::MINIMIZE));
         flags.set(WindowFlags::MAXIMIZABLE, attributes.enabled_buttons.contains(WindowButtons::MAXIMIZE));
         flags.set(WindowFlags::CLIP_CHILDREN, attributes.windows.clip_children);
+        let created = attributes.windows.created_styles;
+        flags.set(WindowFlags::TOOL_WINDOW, created.tool_window);
+        flags.set(WindowFlags::NO_ACTIVATE, created.no_activate);
+        flags.set(WindowFlags::LAYERED, created.layered);
+        flags.set(WindowFlags::IGNORE_CURSOR_EVENT, created.click_through);
 
         let parent = match attributes.windows.owner {
             Some(owner) => {

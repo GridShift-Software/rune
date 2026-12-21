@@ -188,6 +188,7 @@ bitflags! {
         const CLIP_CHILDREN                = 1 << 22;
         const NO_ACTIVATE                  = 1 << 23;
         const TOOL_WINDOW                  = 1 << 24;
+        const LAYERED                      = 1 << 25;
 
         const EXCLUSIVE_FULLSCREEN_OR_MASK = Self::ALWAYS_ON_TOP.bits();
     }
@@ -444,6 +445,7 @@ impl WindowFlags {
         if self.contains(Self::MINIMIZED) { style |= WS_MINIMIZE; }
         if self.contains(Self::IGNORE_CURSOR_EVENT) { style_ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED; }
         if self.contains(Self::CLIP_CHILDREN) { style |= WS_CLIPCHILDREN; }
+        if self.contains(Self::LAYERED) { style_ex |= WS_EX_LAYERED; }
         if self.contains(Self::NO_ACTIVATE) { style_ex |= WS_EX_NOACTIVATE; }
         if self.contains(Self::TOOL_WINDOW) {
             style_ex |= WS_EX_TOOLWINDOW;

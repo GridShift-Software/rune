@@ -112,10 +112,17 @@ impl OverlayCore {
         self.fit_for_show_in(app, Some(event_loop));
         self.resolve_size(event_loop);
         let flags = layered::window_attrs_for_cpu_layered();
+        // The window is born with the styles `OverlayWindow::new_layered_cpu` asks for, so it never
+        // was an app window: no taskbar button to have the shell remove, no caption to theme.
         let mut attrs = self
             .base_window_attributes(flags.transparent)
             .with_visible(false)
-            .with_skip_taskbar(true)
+            .with_created_styles(winit::platform::windows::CreatedStyles {
+                tool_window: true,
+                no_activate: !self.options.keys.takes_keys(),
+                layered: true,
+                click_through: self.options.input.resolved(self.interactive) != crate::OverlayInput::All,
+            })
             .with_undecorated_shadow(false)
             .with_no_redirection_bitmap(flags.no_redirection_bitmap);
         if let Some(p) = placement::position(event_loop, self.at, &self.options, self.pointer_edge) {

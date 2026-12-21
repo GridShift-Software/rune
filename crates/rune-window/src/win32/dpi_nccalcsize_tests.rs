@@ -12,7 +12,8 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
     NCCALCSIZE_PARAMS, PM_REMOVE, PeekMessageW, SendMessageW, TranslateMessage, WM_NCACTIVATE,
     WM_NCCALCSIZE,
     WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
-    WS_EX_STATICEDGE, WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP,
 };
 
 use crate::backend::WindowBackend;
@@ -106,6 +107,18 @@ fn top_level_borderless_keeps_frame_styles_while_child_and_fullscreen_strip_them
     let (popup_style, popup_ex) = WindowFlags::POPUP.to_window_styles();
     assert_eq!(popup_style & WS_POPUP, WS_POPUP);
     assert_eq!(popup_ex & WS_EX_APPWINDOW, 0);
+
+    let created = WindowFlags::ON_TASKBAR
+        | WindowFlags::ALWAYS_ON_TOP
+        | WindowFlags::TOOL_WINDOW
+        | WindowFlags::NO_ACTIVATE
+        | WindowFlags::LAYERED;
+    let (_, created_ex) = created.to_window_styles();
+    assert_eq!(
+        created_ex,
+        WS_EX_WINDOWEDGE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+        "a layered tool window is born with every style it needs and no taskbar button"
+    );
 
     let (child_style, child_ex) = (top_level | WindowFlags::CHILD).to_window_styles();
     assert_eq!(child_style & WS_CHILD, WS_CHILD);

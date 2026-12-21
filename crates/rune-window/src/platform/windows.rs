@@ -161,6 +161,22 @@ pub enum CornerPreference {
     RoundSmall = 3,
 }
 
+/// Extended styles a window is created with instead of taking them on afterwards. A window that
+/// starts as an ordinary captioned app window and is restyled later gets a taskbar button the
+/// shell must be asked to remove (`ITaskbarList`), and makes the theme engine lay out a caption it
+/// never shows, with GDI fonts and `TextShaping.dll`, on the style change.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct CreatedStyles {
+    /// `WS_EX_TOOLWINDOW` without `WS_EX_APPWINDOW`: no taskbar button and no Alt+Tab entry.
+    pub tool_window: bool,
+    /// `WS_EX_NOACTIVATE`.
+    pub no_activate: bool,
+    /// `WS_EX_LAYERED`.
+    pub layered: bool,
+    /// `WS_EX_TRANSPARENT | WS_EX_LAYERED`, as `Window::set_cursor_hittest(false)` sets.
+    pub click_through: bool,
+}
+
 /// Windows-specific window creation options stored in [`WindowAttributes::windows`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowsWindowAttributes {
@@ -170,6 +186,7 @@ pub struct WindowsWindowAttributes {
     pub no_redirection_bitmap: bool,
     pub drag_and_drop: bool,
     pub skip_taskbar: bool,
+    pub created_styles: CreatedStyles,
     pub class_name: String,
     pub undecorated_shadow: bool,
     pub system_backdrop: BackdropType,
@@ -189,6 +206,7 @@ impl Default for WindowsWindowAttributes {
             no_redirection_bitmap: false,
             drag_and_drop: true,
             skip_taskbar: false,
+            created_styles: CreatedStyles::default(),
             class_name: class_name("RuneWindow", "Window"),
             undecorated_shadow: false,
             system_backdrop: BackdropType::Auto,
@@ -251,6 +269,7 @@ pub trait WindowAttributesExtWindows {
     fn with_no_redirection_bitmap(self, flag: bool) -> Self;
     fn with_drag_and_drop(self, flag: bool) -> Self;
     fn with_skip_taskbar(self, skip: bool) -> Self;
+    fn with_created_styles(self, styles: CreatedStyles) -> Self;
     fn with_class_name<S: Into<String>>(self, class_name: S) -> Self;
     fn with_undecorated_shadow(self, shadow: bool) -> Self;
     fn with_system_backdrop(self, backdrop_type: BackdropType) -> Self;
@@ -268,6 +287,7 @@ impl WindowAttributesExtWindows for WindowAttributes {
     fn with_no_redirection_bitmap(mut self, flag: bool) -> Self { self.windows.no_redirection_bitmap = flag; self }
     fn with_drag_and_drop(mut self, flag: bool) -> Self { self.windows.drag_and_drop = flag; self }
     fn with_skip_taskbar(mut self, skip: bool) -> Self { self.windows.skip_taskbar = skip; self }
+    fn with_created_styles(mut self, styles: CreatedStyles) -> Self { self.windows.created_styles = styles; self }
     fn with_class_name<S: Into<String>>(mut self, class_name: S) -> Self { self.windows.class_name = class_name.into(); self }
     fn with_undecorated_shadow(mut self, shadow: bool) -> Self { self.windows.undecorated_shadow = shadow; self }
     fn with_system_backdrop(mut self, backdrop_type: BackdropType) -> Self { self.windows.system_backdrop = backdrop_type; self }
