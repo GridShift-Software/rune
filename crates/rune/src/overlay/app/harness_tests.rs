@@ -28,7 +28,7 @@ use crate::window::DriverBridge;
 
 pub(in crate::overlay) struct Overlay<T: 'static> {
     pub(in crate::overlay) core: OverlayCore,
-    pub(in crate::overlay) rt: Runtime<T>,
+    pub(in crate::overlay) rt: Box<Runtime<T>>,
     pub(in crate::overlay) compositor: Option<Box<dyn Compositor<T>>>,
     pub(in crate::overlay) setup: Option<fn(&mut T, Waker)>,
     pub(in crate::overlay) on_availability: Option<fn(&mut T, Availability, &mut Tx)>,

@@ -14,7 +14,37 @@ impl RuntimeCore {
         Self::new_inner(viewport, env, text, true)
     }
 
+    #[allow(unsafe_code)]
     fn new_inner(viewport: (f32, f32), env: Env, text: TextSystem, scratch: bool) -> Self {
+        let mut core = std::mem::MaybeUninit::uninit();
+        // SAFETY: `init_inner` writes every field of the storage it is given.
+        unsafe {
+            Self::init_inner(core.as_mut_ptr(), viewport, env, text, scratch);
+            core.assume_init()
+        }
+    }
+
+    /// Writes each field where it stays. Built as one value, the core stood on the stack twice
+    /// (once whole, once in parts), and a launch paid 100 KiB of stack for it that no later work
+    /// reaches down to.
+    ///
+    /// # Safety
+    /// As [`Self::init_at`].
+    #[allow(unsafe_code)]
+    #[inline(never)]
+    unsafe fn init_inner(dst: *mut Self, viewport: (f32, f32), env: Env, text: TextSystem, scratch: bool) {
+        macro_rules! write_fields {
+            ($($field:ident: $value:expr),* $(,)?) => {
+                // A field added to `RuntimeCore` fails this pattern.
+                #[allow(dead_code)]
+                fn every_field_is_written(core: RuntimeCore) {
+                    let RuntimeCore { $($field: _),* } = core;
+                }
+                // SAFETY: the caller guarantees `dst` is valid for writes and aligned. Each field
+                // is written once, and nothing reads or drops what was there.
+                unsafe { $(std::ptr::addr_of_mut!((*dst).$field).write($value);)* }
+            };
+        }
         if !scratch {
             crate::frame::profile::install_text_hook();
             crate::tooling::perf_warn::warm();
@@ -31,9 +61,9 @@ impl RuntimeCore {
         if scratch {
             edit.set_preserve_shared_input_pool(true);
         }
-        RuntimeCore {
-            env,
-            viewport,
+        write_fields! {
+            env: env,
+            viewport: viewport,
             t: 0.0,
             clock: 0.0,
             time_scale: 1.0,
@@ -50,15 +80,15 @@ impl RuntimeCore {
             motion: tracks::MotionState::new(),
             scroll: requests::ScrollTables::new(),
             paint: paint_state::PaintState::new(),
-            scene,
+            scene: scene,
             images: Default::default(),
-            text,
+            text: text,
             pointer: capture::PointerState::new(),
             kbd: focus_machine::KeyboardState::new(),
             commit: commit::CommitState::new(),
-            edit,
+            edit: edit,
             frame: timer_wake::FrameState::new(),
-            host,
+            host: host,
             ime_area: None,
             copy_request: None,
             shell_request: None,
@@ -83,7 +113,7 @@ impl RuntimeCore {
     #[allow(unsafe_code)]
     pub(super) unsafe fn init_at(dst: *mut Self, viewport: (f32, f32), env: Env, text: TextSystem) {
         // SAFETY: caller guarantees `dst` is valid for writes and properly aligned for `RuntimeCore`.
-        unsafe { dst.write(Self::new(viewport, env, text)) };
+        unsafe { Self::init_inner(dst, viewport, env, text, false) };
     }
 
     pub(crate) fn configure_core(&mut self, core: crate::app::config::CoreConfig) {

@@ -549,7 +549,8 @@ macro_rules! impl_overlay_app {
 
 /// The only per-state-type structure owned by a live overlay host.
 pub(super) struct TypedOverlayApp<T: 'static> {
-    pub(super) rt: Runtime<T>,
+    /// Boxed where it is made, so no stack frame of a launch holds a copy of its 48 KiB.
+    pub(super) rt: Box<Runtime<T>>,
     pub(super) compositor: Option<Box<dyn Compositor<T>>>,
     pub(super) setup: Option<fn(&mut T, Waker)>,
     pub(super) on_availability: Option<fn(&mut T, Availability, &mut Tx)>,
@@ -562,7 +563,7 @@ pub(super) struct TypedOverlayApp<T: 'static> {
     pub(super) scenes: &'static [(&'static str, fn(&mut T))],
 }
 
-impl_overlay_app!(TypedOverlayApp<T>);
+impl_overlay_app!(TypedOverlayApp<T>, *);
 
 #[cfg(test)]
 #[path = "app/harness_tests.rs"]

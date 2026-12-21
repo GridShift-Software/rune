@@ -487,6 +487,9 @@ impl<S: 'static> App<S> {
     /// Uses this app's fonts and font smoothing (`OverlaySpec::font_smoothing` overrides it).
     /// Headless runs host overlays under `spec.name` (listed by `--list-windows`,
     /// selectable with `--window` and script `"window"`, and composited on `--desktop`).
+    // Never inlined: the caller usually goes on to `App::run` in the same function, which would
+    // keep room for every value this moves for as long as the app runs.
+    #[inline(never)]
     pub fn overlay<T: 'static>(&mut self, spec: crate::OverlaySpec<T>, state: T) -> crate::overlay::OverlayHandle<T> {
         #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
         {
