@@ -288,7 +288,7 @@ impl LayoutCache {
 
         let mods_end = WindowsModifiers::FLAGS_END.bits();
         for mod_bits in 0..mods_end {
-            let mut keys_for_mod = HashMap::with_capacity(256);
+            let mut keys_for_mod = HashMap::new();
             let mod_state = WindowsModifiers::from_bits_retain(mod_bits);
             mod_state.apply_to_kbd_state(&mut key_state);
 
@@ -332,6 +332,7 @@ impl LayoutCache {
                 }
                 keys_for_mod.insert(key_code, key);
             }
+            keys_for_mod.shrink_to_fit();
             layout.keys.insert(mod_state, keys_for_mod);
         }
 
