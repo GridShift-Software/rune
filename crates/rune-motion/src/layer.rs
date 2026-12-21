@@ -331,7 +331,11 @@ impl Layer {
     }
 }
 
-/// Smallest `t ≥ 0` with `ok(t)` for a predicate that stays true once true.
+/// How finely [`bisect`] places the end of a track, in seconds: well under any display's frame.
+const SETTLE_STEP: f64 = 1.0 / 4096.0;
+
+/// Smallest `t ≥ 0` with `ok(t)` for a predicate that stays true once true, to within
+/// [`SETTLE_STEP`] and never early.
 fn bisect(ok: impl Fn(f64) -> bool, scale: f64) -> f64 {
     if ok(0.0) {
         return 0.0;
@@ -344,7 +348,10 @@ fn bisect(ok: impl Fn(f64) -> bool, scale: f64) -> f64 {
         }
     }
     let mut lo = 0.0;
-    for _ in 0..40 {
+    // `hi` always satisfies `ok`, so stopping early only keeps a finished track up to one step
+    // longer. A layout that moves every frame retargets every track every frame, and each probe
+    // costs several `exp`s.
+    while hi - lo > SETTLE_STEP {
         let mid = 0.5 * (lo + hi);
         if ok(mid) {
             hi = mid;
