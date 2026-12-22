@@ -382,8 +382,10 @@ impl RuntimeCore {
             };
             // Under `El::fade_each` the layer's own record carries the fade. What the subtree
             // inherits is only whether it leaves anything to see, so each part of it stays as it
-            // was painted while nothing but the fade changes.
-            let (next_opacity, next_hit_opacity) = if effective_opacity > 0.001 && self.tree.nodes[i].vis.fade_each() {
+            // was painted while nothing but the fade changes. A raised node or a lifted anchor
+            // paints outside the layer, with what it inherits, so then all of it inherits the fade.
+            let each = self.host.renderer_kind.is_cpu() && !self.tree.has_raise && !self.paint.has_lifted_anchors();
+            let (next_opacity, next_hit_opacity) = if each && effective_opacity > 0.001 && self.tree.nodes[i].vis.fade_each() {
                 (pinh.opacity, self.paint.inh_mod_of(pinh).hit_opacity * kids_fade)
             } else {
                 (effective_opacity, hit_opacity * kids_fade)
@@ -536,3 +538,7 @@ impl RuntimeCore {
         self.keep_painted(i, false, None);
     }
 }
+
+#[cfg(test)]
+#[path = "fade_each_tests.rs"]
+mod fade_each_tests;
