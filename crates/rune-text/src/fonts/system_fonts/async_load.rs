@@ -286,6 +286,8 @@ pub(super) struct AsyncFallbacks {
     outstanding: usize,
     /// Whether one of them was asked for since the last [`Self::wait`].
     asked: bool,
+    /// Whether a letter was left out for one of them ([`Self::leave_out`]).
+    left_out: bool,
     /// One load state per [`FallbackSlot`], in its order.
     slots: [SlotLoadState; FallbackSlot::COUNT],
     /// Bit `i` is set while an async `FallbackJob::Script` for `SCRIPT_FONTS[i]` is in flight.
@@ -324,10 +326,24 @@ impl AsyncFallbacks {
         results
     }
 
-    /// Waits for every load asked for, at most `limit`, if one was asked for since the last wait.
-    /// Whether there are results to drain.
+    /// Whether a letter no loaded font has is left out for now: a font asked for may bring it, and
+    /// a box that turns into the letter a frame or two later is worse than its empty place.
+    #[inline]
+    fn leave_out(&mut self) -> bool {
+        self.left_out |= self.outstanding > 0;
+        self.outstanding > 0
+    }
+
+    /// Whether letters were left out and nothing more is coming: those no font has show their box.
+    fn owes_boxes(&mut self) -> bool {
+        self.outstanding == 0 && std::mem::take(&mut self.left_out)
+    }
+
+    /// Waits for every load asked for, at most `limit`, if a letter was left out for them and one was
+    /// asked for since the last wait. Whether there are results to drain.
     fn wait(&mut self, limit: Duration) -> bool {
-        std::mem::take(&mut self.asked)
+        self.left_out
+            && std::mem::take(&mut self.asked)
             && self.inbox.as_ref().is_some_and(|inbox| inbox.wait(self.outstanding, limit))
     }
 
@@ -674,9 +690,15 @@ impl TextSystem {
         self.fallbacks.async_load.is_ready()
     }
 
-    /// Waits for the fallback fonts asked for since the last wait, at most `limit`, so that a
-    /// frame can show letters where it would show boxes until the next one. Whether some lie ready
-    /// for the next frame to register.
+    /// Whether a letter no loaded font has leaves its place empty for now, its font being on its way.
+    #[inline]
+    pub(crate) fn leaves_out_missing_letters(&mut self) -> bool {
+        self.fallbacks.async_load.leave_out()
+    }
+
+    /// Waits for the fallback fonts asked for since the last wait, at most `limit`, if a letter was
+    /// left out for them, so that a frame can show it instead of the next one. Whether some lie
+    /// ready for the next frame to register.
     #[doc(hidden)]
     pub fn wait_async_fallbacks(&mut self, limit: Duration) -> bool {
         self.fallbacks.async_load.wait(limit)
@@ -710,6 +732,7 @@ impl TextSystem {
         for result in results {
             changed |= self.apply_async_fallback(result);
         }
+        changed |= self.fallbacks.async_load.owes_boxes();
         if changed {
             self.invalidate_for_system_fallback();
             self.sync_fonts_gauge();

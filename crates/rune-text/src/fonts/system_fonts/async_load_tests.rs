@@ -642,6 +642,8 @@ fn waiting_for_fallbacks_ends_with_the_last_one_asked_for_or_the_time() {
 
     let load = &mut ts.fallbacks.async_load;
     assert!(load.enqueue(super::FallbackJob::Math) && load.enqueue(super::FallbackJob::SystemMono));
+    assert!(!ts.wait_async_fallbacks(long), "a frame with all its letters waits for nothing");
+    ts.fallbacks.async_load.left_out = true;
     assert!(ts.wait_async_fallbacks(long));
     assert_eq!(ts.fallbacks.async_load.drain_ready().len(), 2, "it waited for both");
     assert!(!ts.wait_async_fallbacks(long), "nothing was asked for since");
@@ -654,6 +656,30 @@ fn waiting_for_fallbacks_ends_with_the_last_one_asked_for_or_the_time() {
     assert!(began.elapsed() >= Duration::from_millis(20));
     assert!(!ts.wait_async_fallbacks(long));
     assert!(began.elapsed() < long);
+}
+
+#[test]
+fn a_letter_whose_font_is_on_its_way_shows_no_box() {
+    let mut ts = TextSystem::new_local(&[], ("Inter", "ui-monospace"));
+    ts.set_async_fallback_waker(Some(Arc::new(|| {})));
+    // No font has these letters of the private area, whatever is installed.
+    let quads = |ts: &mut TextSystem, text: &str| {
+        let mut out = Vec::new();
+        ts.glyphs(text, TextStyle::new(20.0, 400.0), 1.0, [0.0, 0.0], &mut out);
+        out.len()
+    };
+    ts.fallbacks.async_load.fail_enqueue = true;
+    assert_eq!(quads(&mut ts, "\u{10fff0}"), 1, "nothing is asked for, so a box says what is missing");
+
+    ts.fallbacks.async_load.outstanding = 1;
+    assert_eq!(quads(&mut ts, "\u{10fff1}"), 0, "its font may be on its way");
+    let epoch = ts.shaped_epoch;
+    ts.fallbacks.async_load.push_for_test(FallbackResult::Math { entries: Vec::new() });
+    assert!(ts.follow_async_fallbacks(), "it was not, and the frame that owes the box is asked for");
+    assert_ne!(ts.shaped_epoch, epoch);
+    assert_eq!(quads(&mut ts, "\u{10fff1}"), 1);
+    ts.fallbacks.async_load.push_for_test(FallbackResult::Math { entries: Vec::new() });
+    assert!(!ts.follow_async_fallbacks(), "it is owed once");
 }
 
 #[test]

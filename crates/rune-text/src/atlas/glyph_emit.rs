@@ -145,6 +145,9 @@ impl TextSystem {
             }
             return self.push_platform_glyph(face, glyph, at, k, ink, byte, out);
         }
+        if glyph == 0 && self.leaves_out_missing_letters() {
+            return Placed::Other;
+        }
         if let Some(effect) = self.glyph_effect {
             return self.push_effect_glyph(face, coords, glyph, at, k, ink, byte, effect, out);
         }
