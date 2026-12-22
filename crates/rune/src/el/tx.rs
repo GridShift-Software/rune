@@ -629,6 +629,11 @@ impl Tx {
     /// running too, so a quick key during a layout spring doesn't land it mid-flight.
     /// An already-running scroll glide is not settled unless this commit replaces it;
     /// use [`Tx::settle`] to land running tracks.
+    ///
+    /// A changed [`El::scale`] shows at once but counts as moving until it has held still for
+    /// 0.1 s, and frames go on meanwhile: the text in it is drawn at the new size only then, not at
+    /// every step of a pinch. Motion the app steps itself ends with [`Tx::settle`], which lands the
+    /// scale too.
     pub fn instant(&mut self) {
         self.commit = self.commit.instant();
     }
