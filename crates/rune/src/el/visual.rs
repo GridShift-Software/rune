@@ -184,12 +184,24 @@ impl Visual {
     /// Sets the corner radii, inline when they're all the same.
     #[inline]
     pub(crate) fn set_radii(&mut self, r: [f32; 4]) {
+        if self.oval() != 0.0 { self.box_paint_mut().oval = 0.0; }
         if r == [r[0]; 4] {
             self.radius = r[0];
         } else {
             self.radius = f32::NAN;
             self.box_paint_mut().corners = r;
         }
+    }
+
+    /// Sets corners `x` wide and `y` tall.
+    pub(crate) fn set_radius_xy(&mut self, x: f32, y: f32) {
+        self.set_radii([x.min(y); 4]);
+        if self.radius > 0.0 { self.box_paint_mut().oval = y / x; }
+    }
+
+    #[inline]
+    pub(crate) fn oval(&self) -> f32 {
+        self.box_paint().oval
     }
 
     #[inline]

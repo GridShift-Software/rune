@@ -18,6 +18,9 @@ pub(crate) struct VisualBox {
     /// Per-corner radii `[tl, tr, br, bl]`, read when `Visual::radius` is NaN.
     pub(crate) corners: [f32; 4],
     pub(crate) border_width: f32,
+    /// How tall each corner is for its width when it is a quarter of an ellipse
+    /// (`El::radius_xy`), `Visual::radius` then its smaller radius; 0 for a circle's.
+    pub(crate) oval: f32,
 }
 
 impl VisualBox {
@@ -27,6 +30,7 @@ impl VisualBox {
         press: Color::TRANSPARENT,
         corners: [0.0; 4],
         border_width: 0.0,
+        oval: 0.0,
     };
 }
 
@@ -47,6 +51,7 @@ impl Empty for VisualExtra {
             press: Color::TRANSPARENT,
             corners: [0.0; 4],
             border_width: 0.0,
+            oval: 0.0,
         },
         cold: Cold::NONE,
     };

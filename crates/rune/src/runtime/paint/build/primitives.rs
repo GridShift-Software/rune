@@ -146,7 +146,9 @@ impl RuntimeCore {
                 (paint_tracks::replace_color(self.color(n.id, P_FILL, n.vis.fill), fill_tracks.0, fill_tracks.1, fill_tracks.2), None, None)
             };
         let slant = n.vis.slant;
-        let slant_uv = if slant != 0.0 { [slant, 0.0, 0.0, -1.0] } else { [0.0; 4] };
+        // An oval corner says how tall it is for its width where a slant of nothing leaves room, so
+        // a shader that knows none draws the circle.
+        let slant_uv = if slant != 0.0 { [slant, 0.0, 0.0, -1.0] } else if n.vis.oval() != 0.0 { [0.0, n.vis.oval(), 0.0, -2.0] } else { [0.0; 4] };
         let has_any_shadow = !n.vis.shadows.is_empty() || !stuck_shadows.1.is_empty() || self.motion.has_retreating_shadows(n.id);
         if has_any_shadow {
             self.paint_node_outer_shadows_cold(

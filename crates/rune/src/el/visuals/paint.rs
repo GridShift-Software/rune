@@ -54,6 +54,15 @@ impl El {
         [vis_flag(CONTINUOUS_CORNERS)] continuous_corners();
         /// Per-corner radius: top-left, top-right, bottom-right, bottom-left.
         [el(e)] corners(r: [f32; 4]) => e.vis.set_radii(r);
+        /// Rounds every corner by a quarter of an ellipse `x` wide and `y` tall, as Direct2D's
+        /// rounded rectangle does: each radius is held to half of its own side, where
+        /// [`Self::radius`] holds its one to half of the shorter side. The corners of a bar 40 by 6
+        /// with `radius_xy(4.0, 4.0)` are 4 wide and 3 tall.
+        ///
+        /// The CPU painter draws the fill of a box without a border so, each pixel by the exact area
+        /// covered. On a GPU, and for borders, gradients, shadows and clips, the corners are
+        /// circles of the smaller radius.
+        [el(e)] radius_xy(x: f32, y: f32) => e.vis.set_radius_xy(x, y);
         /// Makes this element's [`Self::border`] or [`Self::border_sides`] take room in layout, as a
         /// CSS border does: its padding and content lay out inside it, each side as wide as it
         /// draws, snapped as Chromium snaps a border width to device pixels. So a

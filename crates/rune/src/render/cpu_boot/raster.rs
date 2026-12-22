@@ -11,6 +11,7 @@ mod fp16;
 mod glyph;
 mod image;
 mod layers;
+mod oval;
 mod scratch;
 mod segments;
 mod shadow_spans;
@@ -431,7 +432,10 @@ impl Painter<'_, '_> {
             },
             Some(Kind::Glyph) => { let clip = Clip::of_stops(i, self.scene.fade_stops); self.glyph(i, r, &clip); }
             Some(Kind::Image) => { let clip = Clip::of_stops(i, self.scene.fade_stops); self.image(i, r, &clip); }
-            Some(kind @ (Kind::Rect | Kind::Gradient)) => { let clip = Clip::of_stops(i, self.scene.fade_stops); self.shaded(i, kind, r, &clip, interior(i)); }
+            Some(kind @ (Kind::Rect | Kind::Gradient)) => {
+                let clip = Clip::of_stops(i, self.scene.fade_stops);
+                if kind == Kind::Rect && let Some(oval) = oval::Oval::of(i) { self.oval(i, &oval, r, &clip); } else { self.shaded(i, kind, r, &clip, interior(i)); }
+            }
             Some(Kind::Shadow) => { let clip = Clip::of_stops(i, self.scene.fade_stops); self.shadow(i, r, &clip); }
             Some(Kind::Radial) => {
                 let clip = Clip::of_stops(i, self.scene.fade_stops);

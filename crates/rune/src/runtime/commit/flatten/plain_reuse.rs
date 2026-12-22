@@ -112,6 +112,7 @@ fn plain_vis_eq(a: &Visual, b: &Visual) -> bool {
                 && color_bits_eq(ab.press, bb.press)
                 && ab.corners.map(f32::to_bits) == bb.corners.map(f32::to_bits)
                 && ab.border_width.to_bits() == bb.border_width.to_bits()
+                && ab.oval.to_bits() == bb.oval.to_bits()
         })
 }
 
