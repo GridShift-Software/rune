@@ -11,7 +11,9 @@ impl Host {
         let first = cfg!(target_os = "windows")
             && !hidden
             && self.win.as_ref().is_some_and(|l| !l.first_frame.ready());
-        while first && self.app.rt_mut().text.wait_async_fallbacks(crate::frame::LETTERS_WAIT) {
+        let until = crate::time::now() + crate::frame::LETTERS_WAIT;
+        let left = || until.saturating_duration_since(crate::time::now());
+        while first && self.app.rt_mut().text.wait_async_fallbacks(left()) {
             animating = self.app.frame(0.0);
         }
         animating
