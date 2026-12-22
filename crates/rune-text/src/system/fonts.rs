@@ -145,14 +145,19 @@ impl TextSystem {
         text.on_demand_reg_epoch = fonts::on_demand::reg_epoch();
         text.on_demand_fallback_epoch = fonts::on_demand::fallback_epoch();
         text.follow_full_faces();
+        #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+        let on_worker = fonts::face_weights::boot_async_fallback_waker().is_some();
+        #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
+        let on_worker = false;
         for (slot, list) in [families.0, families.1].into_iter().enumerate() {
             if text.slot_system_mono[slot] && !list.contains(',') {
                 continue;
             }
             // A later family of a list only draws what the ones before it lack. Behind one of the
             // app's own families it waits for such a character: looking it up costs milliseconds
-            // of launch on the UI thread and loads the platform's font service.
-            if list.contains(',') && text.leads_with_own_family(list) {
+            // of launch on the UI thread and loads the platform's font service. A live window has
+            // a worker look it up, and asks now, so that it is there for the first frame.
+            if !on_worker && list.contains(',') && text.leads_with_own_family(list) {
                 text.slots_deferred[slot] = true;
             } else {
                 text.load_installed(list);
@@ -501,13 +506,13 @@ impl TextSystem {
     /// name, so a slot or `Family::Named` can be any font on the system.
     #[doc(hidden)]
     pub fn load_installed(&mut self, list: &str) {
-        self.load_installed_maybe_async(list, false);
+        self.load_installed_families(list, false, true);
     }
 
     /// Loads any installed system font families named by `list` (as configured by
     /// [`Self::set_emoji_family`]) that are not yet registered in this collection.
     pub(crate) fn load_installed_emoji(&mut self, list: &str) {
-        self.load_installed_maybe_async(list, true);
+        self.load_installed_families(list, true, true);
     }
 
     /// The installed `Family::SystemMono` families, loading them the first time.

@@ -721,7 +721,8 @@ impl TextSystem {
     }
 
     /// Loads the installed families the slots left for later (`slots_deferred`) once `text` in
-    /// `family` has a character its loaded families lack.
+    /// `family` has a character its loaded families lack. On this thread, though it takes
+    /// milliseconds: the text is about to be drawn, and a worker would leave it boxes for a frame.
     pub(super) fn load_deferred_slots(
         &mut self,
         text: &str,
@@ -736,12 +737,13 @@ impl TextSystem {
         let (sans, mono) = self.families.clone();
         for (list, waits) in [sans, mono].iter().zip(deferred) {
             if waits {
-                self.load_installed(list);
+                self.load_installed_families(list, false, false);
             }
         }
     }
 
-    pub(crate) fn load_installed_maybe_async(&mut self, list: &str, emoji_mode: bool) {
+    /// Loads the installed families `list` names, on a worker where one is at hand and `may_wait`.
+    pub(crate) fn load_installed_families(&mut self, list: &str, emoji_mode: bool, may_wait: bool) {
         if !self.allows_system_fonts() || (!emoji_mode && self.installed_lists.contains(list)) { return; }
         #[cfg(test)]
         if !emoji_mode { self.installed_list_parses = self.installed_list_parses.saturating_add(1); }
@@ -763,7 +765,7 @@ impl TextSystem {
                 continue;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if self.begin_async(None).is_some() {
+            if may_wait && self.begin_async(None).is_some() {
                 self.fallbacks.async_load.enqueue(FallbackJob::InstalledFamily { name });
                 continue;
             }
@@ -799,6 +801,42 @@ mod tests {
         ts.load_deferred_slots("\u{1200}", style.family, regular);
         assert_eq!(ts.slots_deferred, [false, false], "a character it lacks loads the rest of the list");
         assert_eq!(ts.installed_list_parses, 2);
+    }
+
+    #[test]
+    fn a_live_window_asks_for_the_whole_list_before_its_first_frame() {
+        let ts = crate::fonts::face_weights::with_boot_async_system_fallbacks(Arc::new(|| {}), || {
+            TextSystem::new_local(&[], ("Inter, Segoe UI", "Inter"))
+        });
+        assert_eq!(ts.slots_deferred, [false, false], "a worker has it ready by then");
+        assert_eq!(ts.installed_list_parses, 2);
+    }
+
+    #[test]
+    fn a_deferred_list_is_there_for_the_text_that_asks_for_it() {
+        let mut ts = TextSystem::new_local(&[], ("Inter, Segoe UI", "Inter"));
+        ts.set_async_fallback_waker(Some(Arc::new(|| {})));
+        let known = super::super::installed_family_files("Segoe UI");
+        let style = rune_core::tok::TextStyle::new(14.0, 400.0);
+        ts.load_deferred_slots("\u{1200}", style.family, crate::fonts::locale::Attributes::default());
+        assert_eq!(ts.family_aliases.resolve_id(&ts.fonts, "Segoe UI").is_some(), !known.is_empty(), "no frame draws boxes for it");
+    }
+
+    #[test]
+    fn a_character_of_a_mono_span_loads_the_mono_list() {
+        const INTER: &[u8] = include_bytes!("../../../../rune/assets/Inter-Regular.ttf");
+        let narrow = super::super::tests::make_test_font("Narrow Mono", &['a', ' '], false).leak();
+        let mut ts = TextSystem::new_local(&[INTER, narrow], ("Inter", "Narrow Mono, Segoe UI"));
+        assert_eq!(ts.slots_deferred, [false, true]);
+        let style = rune_core::tok::TextStyle::new(14.0, 400.0);
+        // The sans family has every letter of it, the mono one has not.
+        let text = "a \u{e9}";
+        let set = |ts: &mut TextSystem, mono: &crate::layout::span_map::SpanMap<()>| {
+            ts.load_fallbacks(text, style, &[], mono, &[], &[], None);
+            ts.slots_deferred
+        };
+        assert_eq!(set(&mut ts, &crate::layout::span_map::SpanMap::empty()), [false, true], "no part of it is mono");
+        assert_eq!(set(&mut ts, &crate::layout::span_map::SpanMap::new([(2..text.len(), ())])), [false, false]);
     }
 
     #[test]

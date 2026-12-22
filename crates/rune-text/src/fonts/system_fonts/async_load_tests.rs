@@ -374,7 +374,7 @@ fn fallback_worker_exits_after_idle_and_respawns_for_next_request() {
         tx.send(()).ok();
     })));
 
-    ts.load_installed_maybe_async("RuneNonExistentFallbackProbeA", false);
+    ts.load_installed_families("RuneNonExistentFallbackProbeA", false, true);
     rx.recv_timeout(Duration::from_secs(5))
         .expect("first fallback probe must wake caller");
     let _ = ts.follow_async_fallbacks();
@@ -389,7 +389,7 @@ fn fallback_worker_exits_after_idle_and_respawns_for_next_request() {
         "rune-font-fallback thread must exit from /proc/self/task once idle"
     );
 
-    ts.load_installed_maybe_async("RuneNonExistentFallbackProbeB", false);
+    ts.load_installed_families("RuneNonExistentFallbackProbeB", false, true);
     rx.recv_timeout(Duration::from_secs(5))
         .expect("second fallback probe must respawn worker and wake caller");
     let _ = ts.follow_async_fallbacks();

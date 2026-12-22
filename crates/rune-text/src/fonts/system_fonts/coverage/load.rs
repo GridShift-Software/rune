@@ -88,6 +88,9 @@ impl TextSystem {
         );
         if self.slots_deferred != [false; 2] {
             self.load_deferred_slots(text, style.family, attributes);
+            if self.slots_deferred[1] && !mono_spans.is_empty() {
+                self.load_deferred_slots(text, rune_core::tok::Family::Mono, attributes);
+            }
         }
         let has_mono_cov = !mono_spans.is_empty() && style.family != rune_core::tok::Family::Mono;
         let mut primary_cov: Option<FamilyCoverage> = None;
