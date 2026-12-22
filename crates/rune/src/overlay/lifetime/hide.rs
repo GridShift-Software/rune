@@ -182,6 +182,7 @@ impl OverlayCore {
     /// Input stops, and the native window hides over `fade`. A fading window stays up while
     /// `presence_due` steps its alpha (Windows), then hides it. Returns whether a live Wayland
     /// surface was destroyed as part of the hide.
+    #[inline(never)]
     fn hide_window(&mut self, app: &mut dyn OverlayApp, fade: Duration) -> bool {
         self.key_hold.step(keys::KeyHoldEvent::Release);
         // A hide need not report a blur (a Wayland surface goes without `wl_keyboard.leave`),

@@ -165,6 +165,13 @@ impl OverlayCore {
             self.release();
             return;
         }
+        self.park_gpu();
+    }
+
+    /// Out of line, because it holds a device by value: a function it were inlined into would
+    /// touch 90 KiB of stack on every call, and `carry_out` runs on every show.
+    #[inline(never)]
+    fn park_gpu(&mut self) {
         if let Some(live) = self.surface.live() {
             if !matches!(live.backing, Backing::Window(_)) { return; }
             #[cfg(any(target_os = "windows", target_os = "macos"))]
