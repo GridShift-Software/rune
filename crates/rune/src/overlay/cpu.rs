@@ -390,7 +390,9 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
             Err(reason) => return self.handle_non_degradable(name, reason),
         };
         self.active_degraded = degraded;
-        if rt.has_pending_after_presented() {
+        // A callback waiting for this frame needs a present to follow. One with nothing to change
+        // presents nothing on its own.
+        if painted.rects.is_empty() && rt.has_pending_after_presented() {
             self.presenter.invalidate_full();
         }
         match self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects) {
