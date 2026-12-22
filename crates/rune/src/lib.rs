@@ -451,14 +451,14 @@ pub use platform::scroll_bars::{
 pub use platform::shortcuts_inhibit::ShortcutsInhibitStatus;
 #[cfg(target_arch = "wasm32")]
 pub use platform::web;
-/// Windows: raises this process's threads whose name passes the filter to a priority floor, walking
-/// only this process's threads.
-#[cfg(target_os = "windows")]
-pub use platform::win32::raise_threads;
 #[cfg(target_os = "windows")]
 pub use platform::win32::allow_text_input;
 #[cfg(target_os = "windows")]
 pub use platform::win32::modal_turns::{ModalTurns, modal_turns};
+/// Windows: raises this process's threads whose name passes the filter to a priority floor, walking
+/// only this process's threads.
+#[cfg(target_os = "windows")]
+pub use platform::win32::raise_threads;
 #[cfg(any(feature = "devtools", test))]
 pub use playground::{Play, Playground, Stage, Step, Story};
 #[cfg(not(any(feature = "devtools", all(debug_assertions, feature = "json"), test)))]

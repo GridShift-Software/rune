@@ -1,0 +1,1 @@
+- Add `rune::allow_text_input` (Windows): turns text input with input methods on for one of Rune's windows whose app reads `WM_CHAR` and `WM_IME_*` itself.

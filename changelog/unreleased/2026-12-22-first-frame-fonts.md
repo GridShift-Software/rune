@@ -1,0 +1,1 @@
+- A window's first frame on Windows waits once, for at most 200 ms, for all the system fonts it needs, instead of up to 200 ms for each round of them.

@@ -1,0 +1,1 @@
+- Add `App::ui_fallback_faces` and `OverlaySpec::ui_fallback_faces` (Windows, off by default): Chinese and Japanese text that the app's own fonts lack falls back to Yu Gothic UI, Microsoft YaHei UI and Microsoft JhengHei UI instead of their text siblings.

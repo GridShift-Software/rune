@@ -1,0 +1,1 @@
+- Add `rune::modal_turns` (Windows): Rune keeps drawing while the app runs a modal loop of its own, such as `TrackPopupMenuEx`, for as long as the returned `ModalTurns` lives. The timer behind it, which Rune's own menus use too, now asks for 15 ms, which Windows turns into 64 turns a second instead of about 40.
