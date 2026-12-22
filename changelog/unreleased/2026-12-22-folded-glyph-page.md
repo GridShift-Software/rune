@@ -1,0 +1,1 @@
+- A CPU overlay at rest keeps its glyph page as the columns that hold masks: 2 KiB instead of 40 for the digits of a clock.

@@ -553,6 +553,48 @@ fn starting_over_after_a_large_view_keeps_the_picture_and_what_the_small_view_ne
 }
 
 #[test]
+fn a_resting_overlay_folds_its_glyphs_and_draws_them_again() {
+    const SIZE: (u32, u32) = (160, 48);
+    fn view(count: &u32, _: &mut Cx<u32>) -> El {
+        let line = |key: &'static str, words: String| crate::text(words).key(key).font(crate::tok::type_::BODY).color(Color::WHITE);
+        crate::col().w_full().h_full().fill(Color::BLACK).instant_changes().child(line("stays", "12:34".into())).child(line("turns", format!("{count}")))
+    }
+    let paint = |engine: &mut CpuPaintEngine<TestLayeredSeam>, rt: &mut Runtime<u32>| {
+        engine.paint_and_present("clock", 1, (0, 0), SIZE, 255, rt.core_mut());
+        engine.presenter().seam().last_pixels.clone()
+    };
+    let start = || {
+        let mut rt = Runtime::new(7, view, (SIZE.0 as f32, SIZE.1 as f32), Env::new(true, 1.0));
+        attach_text(&mut rt.core_mut().text.atlas);
+        rt.frame(0.0);
+        let mut engine = CpuPaintEngine::new(TestLayeredSeam::default(), 1);
+        paint(&mut engine, &mut rt);
+        (engine, rt)
+    };
+    let (mut rests, mut resting) = start();
+    let (mut goes_on, mut awake) = start();
+    let rest = |engine: &mut CpuPaintEngine<TestLayeredSeam>, rt: &mut Runtime<u32>| {
+        rt.rest();
+        engine.give_back(false, rt.core_mut());
+        assert!(rt.text.atlas.data.is_empty(), "the page is folded");
+    };
+    for count in [8, 9, 10, 10] {
+        rest(&mut rests, &mut resting);
+        let [folded, plain] = [(&mut rests, &mut resting), (&mut goes_on, &mut awake)].map(|(engine, rt)| {
+            rt.state = count;
+            rt.invalidate();
+            rt.frame(0.0);
+            paint(engine, rt)
+        });
+        assert!(folded == plain && plain.iter().any(|&byte| byte == 255), "{count}");
+    }
+    // A picture painted anew without a frame of the runtime needs them as well.
+    rest(&mut rests, &mut resting);
+    rests.painter.forget();
+    assert!(paint(&mut rests, &mut resting) == paint(&mut goes_on, &mut awake));
+}
+
+#[test]
 fn a_scene_may_keep_its_picture_until_something_else_changes() {
     struct Island {
         left: f32,

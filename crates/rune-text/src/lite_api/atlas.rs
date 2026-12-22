@@ -365,6 +365,11 @@ impl Atlas {
         1 + self.pages.len()
     }
 
+    /// Nothing folds here: without full text a page holds the glyphs Windows drew, a row at a time.
+    pub fn fold(&mut self) {}
+
+    pub fn unfold(&mut self) {}
+
     pub fn page_data(&self, page: usize) -> Option<&[u8]> {
         if page == 0 {
             Some(&self.data)

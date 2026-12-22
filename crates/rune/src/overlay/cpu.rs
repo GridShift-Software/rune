@@ -344,11 +344,13 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
 
     /// Gives back what painting needed and the frame on screen does not, once the overlay rests:
     /// tile, layer and mask scratch, and cached layers the last frame did not draw. Keeps the tile
-    /// hashes, so the next frame repaints only what changed. `all` drops those too.
+    /// hashes, so the next frame repaints only what changed. `all` drops those too. A page of a few
+    /// glyphs folds to the columns they lie in.
     pub(crate) fn give_back(&mut self, all: bool, rt: &mut RuntimeCore) {
         if self.painter.give_back(all, &mut rt.text.atlas.resident_caches) {
             rt.invalidate();
         }
+        rt.text.atlas.fold();
         self.scene.rest();
     }
 
@@ -384,6 +386,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
     ) -> CpuPaintOutcome {
         let has_presented = self.presenter.has_presented();
         let initial = !has_presented;
+        rt.text.atlas.unfold();
         self.painter.fill_masks(&mut rt.text.atlas);
         // Set again once the window shows it.
         let own_scene = std::mem::take(&mut self.own_scene);

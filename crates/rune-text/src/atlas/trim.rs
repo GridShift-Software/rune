@@ -243,6 +243,7 @@ impl Atlas {
     /// GPU outline texel store using 2× hysteresis without evicting any live glyph, disturbing
     /// externally written pages, or forcing a GPU re-upload.
     pub(crate) fn trim_unused(&mut self) {
+        self.unfold();
         shrink_page_data(
             &mut self.data,
             self.shelf.used_rows(),
@@ -323,6 +324,7 @@ impl Atlas {
     }
 
     fn release_masks_inner(&mut self, reset_backing: bool) {
+        self.folded = None;
         self.data = Vec::new();
         self.dirty = None;
         self.dirty_rect = None;

@@ -13,7 +13,8 @@ impl Atlas {
     /// storage across all pages.
     #[doc(hidden)]
     pub fn cpu_bytes(&self) -> usize {
-        let mut bytes = self.data.capacity().saturating_add(self.sparse.heap_bytes());
+        let folded = self.folded.as_ref().map_or(0, |folded| folded.bytes());
+        let mut bytes = self.data.capacity().saturating_add(folded).saturating_add(self.sparse.heap_bytes());
         for page in &self.pages {
             bytes = bytes
                 .saturating_add(page.data.capacity())
@@ -108,6 +109,7 @@ impl Atlas {
     /// `cpu_boot::fill_masks` when filling GPU-reserved masks on CPU).
     #[doc(hidden)]
     pub fn ensure_page_rows(&mut self, page: usize, need_rows: u32) {
+        self.unfold();
         let data = if page == 0 {
             &mut self.data
         } else if let Some(p) = self.pages.get_mut(page - 1) {
@@ -344,6 +346,7 @@ impl Atlas {
     }
 
     pub(in crate::atlas) fn write_bordered_pixels_inner(&mut self, slot: AtlasGlyph, px: u32, cov: &[u8]) {
+        self.unfold();
         let (page, ax, ay, side) = (usize::from(slot.page), u32::from(slot.x), u32::from(slot.y), px + 2);
         let gpu = self.backing == AtlasBacking::Gpu;
         let (data, dirty, dirty_rect, sparse) = if page == 0 {

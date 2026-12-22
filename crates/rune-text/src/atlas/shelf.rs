@@ -149,6 +149,11 @@ impl Shelf {
         self.x > 1 || self.y > 1 || self.h > 0
     }
 
+    /// The columns the masks lie in, gutters included, while all of them are on the first shelf.
+    pub(super) fn first_shelf_width(&self) -> Option<u32> {
+        (self.y == 1 && self.h > 0).then_some(self.x)
+    }
+
     #[inline]
     pub(super) fn last_active_live_texels(&self) -> u32 {
         self.last_active_live_texels
@@ -362,6 +367,7 @@ impl Atlas {
     }
 
     pub(crate) fn begin_frame_with_pins(&mut self, pinned_mask: u32, pin_outlines: bool) {
+        self.unfold();
         self.missed_this_frame = false;
         self.begin_outline_frame(pin_outlines);
         let total = self.page_count();
@@ -407,6 +413,7 @@ impl Atlas {
     /// mask in steps of `ATLAS_CPU_ROW_STEP` rows up to `ATLAS_SIZE` (4 MiB) as shelves fill, so
     /// a small overlay or a measure-only text system never allocates 4 MiB eagerly.
     pub(crate) fn alloc(&mut self, w: u32, h: u32) -> Option<(usize, u32, u32)> {
+        self.unfold();
         let (page, ax, ay) = self.place(w, h)?;
         let sparse = self.backing == AtlasBacking::Gpu
             && !self.sparse(page).is_some_and(|s| s.external_data)

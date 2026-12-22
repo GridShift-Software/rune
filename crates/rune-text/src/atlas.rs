@@ -4,6 +4,7 @@
 pub(crate) mod fill;
 #[doc(hidden)]
 pub mod fill_bench;
+mod fold;
 pub(crate) mod glyph_emit;
 pub(crate) mod path_emit;
 pub mod mask_cache;
@@ -261,6 +262,7 @@ pub struct Atlas {
     missed: u64,
     missed_this_frame: bool,
     shelf: Shelf,
+    folded: Option<fold::Folded>,
     backing: AtlasBacking,
     sparse: SparsePage,
     page0_gen: u64,
@@ -544,6 +546,7 @@ impl Atlas {
             shelf: Shelf::new(1),
             backing: AtlasBacking::Cpu,
             sparse: SparsePage::default(),
+            folded: None,
             page0_gen: shelf::next_page_gen(),
             page0_rev: 0,
             page0_drained_rev: 0,
