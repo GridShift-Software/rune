@@ -41,6 +41,33 @@ fn swap_view(s: &SwapState, _: &mut Cx<SwapState>) -> El {
 }
 
 #[test]
+fn a_cold_trim_a_handler_asks_for_is_a_rest_at_once() {
+    fn view(_: &(), _: &mut Cx<()>) -> El { el().size(120.0, 40.0) }
+    let app = AppSpec::new("overlay-cold", (120.0, 40.0), || (), view);
+    let (mut overlay, _) = Overlay::new(
+        OverlaySpec::new("overlay-cold", app.size, view).options(Default::default()),
+        (),
+        &app,
+    );
+    overlay.presence = Presence::Shown { occluded: false };
+    let drew = crate::time::now();
+    overlay.note_presented_with(drew, false);
+    overlay.rest_if_asked(None);
+    assert_eq!(overlay.wake_deadline(), Some(drew + REST_AFTER), "nobody asked");
+
+    overlay.rt.update(|_, tx| tx.request_cold_trim());
+    overlay.rt.frame(0.0);
+    overlay.rest_if_asked(None);
+    assert_eq!(overlay.rest, Rest::Idle);
+
+    // A frame a second later is a frame like any other, and asked once it trims once.
+    let again = drew + Duration::from_secs(1);
+    overlay.note_presented_with(again, false);
+    overlay.rest_if_asked(None);
+    assert!(matches!(overlay.rest, Rest::Drawing { due, .. } if due == again + REST_AFTER));
+}
+
+#[test]
 fn overlay_rest_deadline_fires_once_and_idle_overlay_has_zero_wakes_and_frames() {
     fn view(_: &(), _: &mut Cx<()>) -> El { el().size(120.0, 40.0) }
     let app = AppSpec::new("overlay-rest", (120.0, 40.0), || (), view);

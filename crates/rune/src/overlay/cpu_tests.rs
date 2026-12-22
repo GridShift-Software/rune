@@ -491,6 +491,46 @@ fn engine_steady_fade_dpi_hide_and_initial_seam_failure() {
 }
 
 #[test]
+fn starting_over_after_a_large_view_keeps_the_picture_and_what_the_small_view_needs() {
+    const SIZE: (u32, u32) = (240, 160);
+    fn view(lines: &usize, _: &mut Cx<usize>) -> El {
+        let text = crate::tok::type_::BODY;
+        crate::col().w_full().h_full().fill(Color::BLACK).children((0..*lines).map(|i| {
+            crate::text(format!("Line {i} says {}", i * 7919)).key(format!("{i}")).font(text).color(Color::WHITE)
+        }))
+    }
+    let paint = |engine: &mut CpuPaintEngine<TestLayeredSeam>, rt: &mut Runtime<usize>| {
+        engine.paint_and_present("page", 1, (0, 0), SIZE, 255, rt.core_mut())
+    };
+    let start = |lines: usize| {
+        let mut rt = Runtime::new(lines, view, (SIZE.0 as f32, SIZE.1 as f32), Env::new(true, 1.0));
+        attach_text(&mut rt.core_mut().text.atlas);
+        rt.frame(0.0);
+        let mut engine = CpuPaintEngine::new(TestLayeredSeam::default(), 1);
+        paint(&mut engine, &mut rt);
+        (engine, rt)
+    };
+    let (engine, fresh) = start(1);
+    let small = engine.presenter().seam().last_pixels.clone();
+
+    let (mut engine, mut rt) = start(300);
+    rt.state = 1;
+    rt.invalidate();
+    rt.frame(0.0);
+    paint(&mut engine, &mut rt);
+    assert_eq!(engine.presenter().seam().last_pixels, small);
+    assert!(rt.instances.capacity() > fresh.instances.capacity());
+
+    rt.core_mut().release_hidden();
+    rt.frame(0.0);
+    paint(&mut engine, &mut rt);
+    assert_eq!(engine.presenter().seam().last_pixels, small, "no pixel changes");
+    assert!(rt.instances.capacity() <= fresh.instances.capacity());
+    assert!(rt.text.cached_layout_count() <= fresh.text.cached_layout_count());
+    assert_eq!(rt.text.atlas.data.len(), fresh.text.atlas.data.len());
+}
+
+#[test]
 fn cpu_overlay_subscribes_text_scale_and_repaints_on_system_text_scale_change() {
     let tracked = Cell::new(false);
     let followed = Cell::new(false);

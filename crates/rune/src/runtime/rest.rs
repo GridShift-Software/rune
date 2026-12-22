@@ -217,7 +217,8 @@ impl RuntimeCore {
 
     /// Releases CPU glyph/icon/image atlas backing stores and rest-retained text, layout, paint,
     /// and hit-test caches when a closed/hidden window drops its GPU (`Host::release`,
-    /// `release_gpu_when_closed`) or a browser tab hides (`platform/web/input/dom.rs::commit_hidden`).
+    /// `release_gpu_when_closed`), a browser tab hides (`platform/web/input/dom.rs::commit_hidden`),
+    /// or a CPU overlay starts over after a large view (`OverlayCore::rest_if_asked`).
     /// Preserves node identities, focus, scroll offsets, editing state, scene tracks, and
     /// background timers/wakes, and marks the view dirty so the next `build_for_show()` or visible
     /// frame rebuilds and re-uploads cleanly on reopen.

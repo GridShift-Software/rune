@@ -158,6 +158,7 @@ impl<T: 'static> Overlay<T> {
         #[cfg(target_os = "macos")]
         fn advance_at(now: Instant);
         fn wake_due(now: Instant);
+        fn rest_if_asked(event_loop: Option<&winit::event_loop::ActiveEventLoop>);
         fn hide();
         fn hide_for_suspend();
         fn file_dialog_due() -> bool;
