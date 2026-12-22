@@ -631,6 +631,9 @@ impl RuntimeCore {
 
     /// Runs `app.poll(clock, one)`, catching panics when panic recovery is enabled.
     /// Returns `Some(changed)` on normal return, or `None` when a panic was caught.
+    ///
+    /// Text that `poll` measures uses this runtime's own text system, as a view's does: a second
+    /// one would load the fonts and shape the same words again.
     pub(in crate::runtime) fn run_poll_step(
         &mut self,
         app: &mut dyn AppDriver,
@@ -642,11 +645,12 @@ impl RuntimeCore {
             return Some(false);
         }
         if !self.panic_recovery_enabled() {
-            let changed = crate::tooling::perf_warn::timed("poll", || app.poll(clock, one));
+            let changed = crate::text::lend(&mut self.text, || crate::tooling::perf_warn::timed("poll", || app.poll(clock, one)));
             return Some(self.frame.record_poll(changed));
         }
         let _loc = LocationScopeGuard::enter(self.panic_location_capture_enabled());
-        match catch_unwind(AssertUnwindSafe(|| crate::tooling::perf_warn::timed("poll", || app.poll(clock, one)))) {
+        let poll = || crate::tooling::perf_warn::timed("poll", || app.poll(clock, one));
+        match catch_unwind(AssertUnwindSafe(|| crate::text::lend(&mut self.text, poll))) {
             Ok(changed) => Some(self.frame.record_poll(changed)),
             Err(payload) => {
                 self.handle_caught_panic(app, PanicPhase::Poll, payload);
