@@ -322,6 +322,18 @@ impl FirstWake {
     }
 }
 
+/// Whether the refresh that ends at the tick `next` has its frame, for a host that presents without
+/// waiting for the display and last showed one at `shown`.
+///
+/// While something moves, every frame waits for its tick, also one asked for from outside. But what
+/// moves may leave the picture as it is (a changed scale that still settles, a colour on its last
+/// steps), and then the refresh is free: a request is drawn at once, as it is at rest.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub(crate) fn refresh_is_taken(next: Instant, grid: Option<VSyncGrid>, shown: Option<Instant>) -> bool {
+    let interval = grid.map_or(TIMER_FRAME, |g| g.interval);
+    shown.is_some_and(|at| at + interval + JUDDER_GUARD > next)
+}
+
 fn pace_deadline(polled: Instant, due: Instant, grid: VSyncGrid) -> Instant {
     if due < polled + grid.interval {
         next_tick(polled, grid)

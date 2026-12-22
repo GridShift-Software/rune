@@ -24,6 +24,8 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) poll_pace: crate::window::poll_pace::PollPace,
     pub(in crate::overlay) pace_grid: Option<crate::window::poll_pace::VSyncGrid>,
     pub(in crate::overlay) first_wake: crate::window::poll_pace::FirstWake,
+    /// When a frame last changed what is on the screen.
+    pub(in crate::overlay) shown_at: Option<crate::time::Instant>,
     /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
     /// costs more than the rest of pacing): read again every `REFRESH_TTL`, or once the window
     /// moves, changes scale or hides.
@@ -217,6 +219,7 @@ impl OverlayCore {
             a11y,
             poll_pace: crate::window::poll_pace::PollPace::default(),
             first_wake: crate::window::poll_pace::FirstWake::default(),
+            shown_at: None,
             pace_grid: None,
             monitor_rate: None,
             engine,
@@ -356,6 +359,7 @@ impl OverlayCore {
         let submitted = crate::time::now();
         self.meter.presented();
         self.note_presented(submitted);
+        if let Some(cpu) = self.cpu.as_mut() { cpu.shown_at = Some(submitted); }
         self.dirty = false;
         self.idle = frame::idle_after(app.rt(), animating, None);
         self.runtime_idle = self.idle;
@@ -489,13 +493,18 @@ impl OverlayCore {
         self.apply_input(app.rt());
         if self.cpu.is_none() { return false; }
         self.tick_frame_hold(now);
+        let dirty = self.dirty
+            || app.rt().has_input_waiting()
+            || app.rt().has_pending_after_presented()
+            || self.after_committed.has_waiting_commit();
+        let waits = |next: &crate::time::Instant| {
+            !dirty || self.cpu.as_ref().is_none_or(|cpu| {
+                crate::window::poll_pace::refresh_is_taken(*next, cpu.pace_grid, cpu.shown_at)
+            })
+        };
         let gate = frame::Gate {
             prewarm: false, occluded: false, awaiting_frame: false,
-            dirty: self.dirty
-                || app.rt().has_input_waiting()
-                || app.rt().has_pending_after_presented()
-                || self.after_committed.has_waiting_commit(),
-            idle: self.idle, retry: self.backoff.deadline(),
+            dirty, idle: self.idle, retry: self.backoff.deadline().filter(waits),
             missed_this_turn: self.turn_frame.missed(),
             held: self.frame_hold.is_holding(),
         };
@@ -577,6 +586,7 @@ impl OverlayCore {
             after_ids = app.rt_mut().take_after_presented();
             self.meter.presented();
             self.note_presented(submitted);
+            if let Some(cpu) = self.cpu.as_mut() { cpu.shown_at = Some(submitted); }
             if app.rt().has_pending_subtree_captures() {
                 let rt = app.rt_mut();
                 let requests = rt.take_subtree_captures();

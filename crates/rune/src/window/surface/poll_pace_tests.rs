@@ -504,3 +504,27 @@ fn only_a_request_from_outside_frees_the_first_wake() {
     wake.step(FirstWakeEvent::Ran { presented: true });
     assert_eq!(wake, FirstWake::Held, "a refresh that has its frame has no room for another");
 }
+
+#[test]
+fn a_refresh_that_showed_nothing_is_free_for_one_request() {
+    let period = Duration::from_nanos(16_666_667);
+    let start = crate::time::now();
+    let grid = VSyncGrid { timebase: start, interval: period };
+    let refresh = |at: Instant| (at + JUDDER_GUARD).duration_since(start).as_nanos() / period.as_nanos();
+    for phase in (0..16_600).step_by(415).map(Duration::from_micros) {
+        // It counts as moving, so a frame runs at each tick, and this one had nothing to show.
+        let silent = start + 3 * period;
+        let mut shown = None;
+        let asked = silent + phase;
+        assert!(!refresh_is_taken(next_tick(silent, grid), Some(grid), shown), "phase {phase:?}: answered at once");
+        shown = Some(asked);
+        let next = next_tick(asked, grid);
+        assert!(refresh_is_taken(next, Some(grid), shown), "phase {phase:?}: the next request waits for its tick");
+        assert!(refresh(next) > refresh(asked), "phase {phase:?}: two frames in one refresh");
+        // The silent frame of that next refresh leaves it free again.
+        assert!(!refresh_is_taken(next_tick(next, grid), Some(grid), shown), "phase {phase:?}");
+    }
+    // Without a grid the refresh is the timer's.
+    assert!(refresh_is_taken(start + TIMER_FRAME, None, Some(start)));
+    assert!(!refresh_is_taken(start + 2 * TIMER_FRAME, None, Some(start)));
+}
