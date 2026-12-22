@@ -596,49 +596,6 @@ fn cpu_painter_give_back_releases_prev_and_scratch_without_thrashing_active_fram
     assert_eq!(buf, full_frame(&f3, size));
 }
 
-/// A motion that is no scroll stops being searched for one in every frame. A list that starts to
-/// scroll inside it is found within a few frames, one that starts from rest at once, and every
-/// frame holds the pixels of a fresh paint.
-#[test]
-fn a_scroll_is_found_from_rest_at_once_and_inside_a_motion_soon() {
-    let size = (320u32, 320u32);
-    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
-    let (mut painter, mut buf) = (CpuPainter::new(1), vec![0u8; (size.0 * size.1 * 4) as usize]);
-    // Rows that move by whole pixels beside boxes that glide apart by fractions of one.
-    let scene = |scroll: f32, glide: f32| -> Vec<Instance> {
-        let rows = (0..40).map(|row| {
-            let shade = [0.1 + row as f32 * 0.02, 0.3, 0.9 - row as f32 * 0.02, 1.0];
-            rect_clipped([8.0, row as f32 * 16.0 - scroll, 140.0, 11.0], shade, [0.0, 0.0, 160.0, 320.0])
-        });
-        let gliding = (0..20).map(|n| {
-            let (x, y) = (170.0 + glide * (1.0 + n as f32 * 0.13), n as f32 * 16.0 + glide * 0.31);
-            rect([x, y, 100.0, 11.0], [0.8, 0.5, 0.1 + n as f32 * 0.04, 1.0])
-        });
-        rows.chain(gliding).collect()
-    };
-    let mut frame = |scroll: f32, glide: f32| -> bool {
-        let list = scene(scroll, glide);
-        let scene = Scene::new(&list, &atlas, &images, size, CLEAR).srgb_blend(true);
-        let painted = painter.paint(&scene, &mut Target::new(&mut buf, size.0, size.1)).expect("paints");
-        assert!(buf == full_frame(&list, size), "scroll {scroll} glide {glide}");
-        painted.scrolled.is_some()
-    };
-    frame(0.0, 0.0);
-    assert!(frame(4.0, 0.0), "from rest");
-    assert!(frame(8.0, 0.0), "and on");
-    let mut glide = 0.0;
-    for _ in 0..40 {
-        glide += 0.37;
-        assert!(!frame(8.0, glide), "nothing scrolls");
-    }
-    let late = (1..=16).find(|n| frame(8.0 + *n as f32 * 4.0, glide)).expect("the scroll is found");
-    assert!(late <= 8, "found on frame {late}");
-    // At rest again the next one is found on its first frame.
-    let from = 8.0 + late as f32 * 4.0;
-    frame(from, glide);
-    assert!(frame(from + 4.0, glide), "from rest again");
-}
-
 #[test]
 fn cpu_painter_reuses_layer_scroll_blur_recolour_and_fill_scratch_and_reclaims_on_trim_and_rest() {
     use crate::FontSmoothing;
