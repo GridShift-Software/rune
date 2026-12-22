@@ -150,11 +150,12 @@ impl Host {
         window_spec: WindowSpec<S>,
         handle: Option<WindowHandle>,
         args: Args,
-        cx: crate::window::Start<'_>,
+        mut cx: crate::window::Start<'_>,
         keeps_loop: bool,
         incoming: crate::open_url::incoming::Listeners,
     ) -> Self {
         let WindowSpec { mut app, mut options, key, on_created } = window_spec;
+        let guards = cx.guards.take();
         if let Some(after) = options.apply_pending_extra(
             &mut app.macos_window,
             &mut app.windows_window,
@@ -220,6 +221,7 @@ impl Host {
         let vsync = app.vsync;
         let present_mode = app.present_mode;
         let gpu_loss_policy = app.gpu_loss_policy;
+        let overlay_defaults = crate::overlay::OverlayDefaults::of_app(&app);
         let gpu_loss_latch = app.gpu_loss_latch.take();
         #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
         let cpu_first = app.cpu_first;
@@ -256,21 +258,6 @@ impl Host {
         let shared_defaults = crate::runtime::SharedWindowDefaults::from_app(&app);
         let prewarm_shaders = std::mem::take(&mut app.prewarm_shaders);
         let shared_state = app.shared_state.take();
-        let overlay_defaults = crate::overlay::OverlayDefaults::from_spec(
-            &app.spec,
-            crate::overlay::AppOverlayDefaults {
-                font_smoothing: app.runtime.font_smoothing,
-                wheel_glide: app.runtime.wheel_glide,
-                wheel_curve: app.runtime.wheel_curve,
-                wheel_line: app.runtime.wheel_line,
-                trackpad_momentum: app.runtime.trackpad_momentum,
-                in_window_popup_menus: app.runtime.in_window_popup_menus,
-            },
-            app.runtime.emoji_family.clone(),
-            prewarm_effects,
-            gpu_loss_latch.clone(),
-        )
-        .with_prewarm_shaders(prewarm_shaders.clone());
         let interactive = args.script.is_none()
             && args.window_script.is_none()
             && args.trace.is_none()
@@ -326,8 +313,10 @@ impl Host {
         }
         if let Some(seed) = layout_seed.clone() { rt.core_mut().offer_layout_seed(seed); }
         shared.core.connect(prepared.waker.clone());
-        let shortcuts = crate::shortcuts::Guard::attach(&shared, prepared.waker.clone(), false, wayland);
-        let mut menus = crate::native_menu::hooks::attach(&shared, false);
+        let (shortcuts, mut menus) = guards.unwrap_or_else(|| (
+            crate::shortcuts::Guard::attach(&shared, prepared.waker.clone(), false, wayland),
+            crate::native_menu::hooks::attach(&shared, false),
+        ));
         menus.sync_app_menu_title(rt.core_mut());
         let shared_core = shared.core.clone();
         let geometry = SpecGeometry { title: spec.title, size: spec.size, min_size: spec.min_size };

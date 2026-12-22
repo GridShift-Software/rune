@@ -260,6 +260,12 @@ impl<S> SavedStateHooks<S> {
         self.restore.is_some()
     }
 
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    #[inline]
+    pub(crate) fn has_hooks(&self) -> bool {
+        self.save.is_some() || self.restore.is_some()
+    }
+
     #[inline]
     pub(crate) fn set_save(&mut self, save: impl FnMut(&S) -> Vec<u8> + 'static) {
         self.save = Some(Box::new(save));

@@ -68,6 +68,8 @@ pub(crate) mod dev_state;
 pub(crate) mod display_queue;
 pub(crate) mod displays;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+mod dormant;
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 mod driver_bridge;
 mod event_loop;
 #[cfg(all(test, not(target_arch = "wasm32")))]

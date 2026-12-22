@@ -403,6 +403,9 @@ impl ApplicationHandler<WakeEvent> for Windows {
                 this.session_lock.poll(event_loop);
             }
             if let Some(Some(host)) = this.hosts.get_mut(slot) {
+                if let Some(awake) = host.awaken(event_loop, !matches!(event, WakeEvent::App(_))) {
+                    *host = awake;
+                }
                 // Startup spans: each of the first wakes the GPU thread sends (made, a quiet frame,
                 // the hand-over frame done), timed on the UI thread. The `gpu.window.*` marks that
                 // fall inside one say what it did (attached, deferred, handed, failed).

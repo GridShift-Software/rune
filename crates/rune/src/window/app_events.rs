@@ -418,12 +418,16 @@ impl Windows {
         #[cfg(target_os = "macos")]
         if crate::platform::reopen::accessory() { return; }
         // The default sees what the hooks did, to other windows too.
-        for host in self.hosts.iter_mut().flatten() { host.apply_pending(event_loop); }
+        for host in self.hosts.iter_mut().flatten() {
+            if let Some(awake) = host.awaken(event_loop, false) { *host = awake; }
+            host.apply_pending(event_loop);
+        }
         if event_loop.exiting() { return; }
         #[cfg(target_os = "macos")]
         crate::platform::reopen::unhide();
         let windows = candidates(&self.hosts);
         if let Some(Some(host)) = crate::platform::reopen::target(&windows).and_then(|i| self.hosts.get_mut(i)) {
+            if let Some(awake) = host.awaken(event_loop, true) { *host = awake; }
             host.reopen(event_loop);
         } else {
             // Linux: a launch that came with an activation token brings a window that already

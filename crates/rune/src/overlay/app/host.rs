@@ -51,6 +51,25 @@ pub(crate) struct OverlayDefaults {
 }
 
 impl OverlayDefaults {
+    /// What overlays queued through `app`'s handle inherit from it.
+    pub(crate) fn of_app<S: 'static>(app: &crate::App<S>) -> Self {
+        Self::from_spec(
+            &app.spec,
+            AppOverlayDefaults {
+                font_smoothing: app.runtime.font_smoothing,
+                wheel_glide: app.runtime.wheel_glide,
+                wheel_curve: app.runtime.wheel_curve,
+                wheel_line: app.runtime.wheel_line,
+                trackpad_momentum: app.runtime.trackpad_momentum,
+                in_window_popup_menus: app.runtime.in_window_popup_menus,
+            },
+            app.runtime.emoji_family.clone(),
+            app.prewarm_effects,
+            app.gpu_loss_latch.clone(),
+        )
+        .with_prewarm_shaders(app.prewarm_shaders.clone())
+    }
+
     pub(crate) fn from_spec<S: 'static>(
         spec: &AppSpec<S>,
         app: AppOverlayDefaults,

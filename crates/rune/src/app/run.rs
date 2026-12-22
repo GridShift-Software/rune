@@ -232,6 +232,41 @@ impl<S: 'static> App<S> {
         self
     }
 
+    /// Whether the app's own window host can wait for the first thing asked of the app
+    /// (`window::dormant`): it starts without a window, and nothing it was given runs, watches or
+    /// is held while none is open.
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    pub(crate) fn window_can_wait(&self) -> bool {
+        let hooks = self.on_close.is_some()
+            || self.on_quit_request.is_some()
+            || self.on_quit.is_some()
+            || self.on_quit_cleanup.is_some()
+            || self.on_rest.is_some()
+            || self.on_memory_warning.is_some()
+            || self.on_reopen.is_some()
+            || self.on_power.is_some()
+            || self.on_clipboard_change.is_some()
+            || self.on_open_url.is_some()
+            || self.on_open_files.is_some()
+            || self.on_open_args.is_some()
+            || self.on_spotlight_open.is_some()
+            || self.on_share.is_some()
+            || !self.on_services.is_empty()
+            || self.runtime.on_network_change.is_some()
+            || self.runtime.on_clock_change.is_some()
+            || self.saved_state.has_hooks();
+        #[cfg(debug_assertions)]
+        let hooks = hooks || self.dev_state.is_some();
+        let held = self.gpu.is_some()
+            || self.gpu_loss_latch.is_some()
+            || self.compositor.is_some()
+            || self.shared_state.is_some()
+            || self.playground.is_some()
+            || self.keep_awake
+            || self.inhibit_shortcuts;
+        !self.open && self.spec.setup.is_none() && self.spec.poll.is_none() && !hooks && !held
+    }
+
     /// Whether this app (or any secondary window / overlay registered on it) opens or prewarms a
     /// native surface at launch rather than starting completely windowless.
     #[cfg(not(target_arch = "wasm32"))]
@@ -467,10 +502,24 @@ impl<S: 'static> App<S> {
         mut self,
         scene: Option<&str>,
     ) -> Result<(AppSpec<S>, Box<S>, Arc<Shared<S>>, RuntimeConfig<S>), String> {
+        let state = self.make_state(scene)?;
+        Ok((self.spec, state, self.shared, self.runtime))
+    }
+
+    /// Runs `init` now, as building a window host does, and keeps the state for the host that a
+    /// later request builds (`window::dormant`).
+    #[cfg(not(any(target_arch = "wasm32", target_os = "android", target_os = "ios")))]
+    pub(crate) fn init_now(&mut self) {
+        let state = self.make_state(None).unwrap_or_else(|e| die(&e));
+        self.init = AppInit::Sync(Box::new(move || *state));
+    }
+
+    fn make_state(&mut self, scene: Option<&str>) -> Result<Box<S>, String> {
         let scene_fn = scene.map(|name| resolve_scene(&self.spec, name)).transpose()?;
+        let init = std::mem::replace(&mut self.init, AppInit::Spec);
         let (state, scene_setup, scene_windows) = crate::with_scene_setup_windows(|| {
             tooling_hooks::time_init(|| {
-                let mut state = Box::new(match self.init {
+                let mut state = Box::new(match init {
                     AppInit::Spec => (self.spec.init)(),
                     AppInit::Sync(init) => init(),
                     AppInit::Prewarm(prewarm) => prewarm.finish(),
@@ -492,6 +541,6 @@ impl<S: 'static> App<S> {
         if !scene_setup.is_empty() {
             self.runtime.scene_setup = Some(scene_setup);
         }
-        Ok((self.spec, state, self.shared, self.runtime))
+        Ok(state)
     }
 }

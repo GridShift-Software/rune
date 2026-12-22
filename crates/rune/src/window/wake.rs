@@ -209,6 +209,10 @@ pub(crate) trait AnyHost {
     /// The turn ends: the next frame it wants is asked for, or a paint put off runs (`redraw`).
     fn turn_ends(&mut self, _event_loop: &ActiveEventLoop, _now: Instant) {}
     fn finished(&self) -> bool { false }
+    /// A stand-in (`window::dormant`) gives way to the host it stands for, already resumed, which
+    /// the loop puts in its slot: when the caller has something for that host (`needed`), else
+    /// only once something was asked of the app.
+    fn awaken(&mut self, _event_loop: &ActiveEventLoop, _needed: bool) -> Option<Box<dyn AnyHost>> { None }
     #[cfg(all(debug_assertions, not(target_arch = "wasm32"), not(target_os = "android")))]
     fn has_dev_state(&self) -> bool { false }
     #[cfg(all(debug_assertions, not(target_arch = "wasm32"), not(target_os = "android")))]

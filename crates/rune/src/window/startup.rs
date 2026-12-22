@@ -302,7 +302,7 @@ impl Windows {
                 #[cfg(all(debug_assertions, not(target_os = "android")))]
                 let mut empty_dev_states = std::collections::HashMap::new();
                 let slot = self.hosts.len();
-                let host = spec.start(args, Start { proxy: self.proxy.clone(), slot, gpu: self.gpu.clone(), wayland, traced: false, dynamic: true, #[cfg(any(feature = "tooling", feature = "hot", all(debug_assertions, feature = "json"), test))] inspect_socket: self.inspect.is_some(), overlays: &mut overlays, on_display_close: &mut self.on_display_close, on_displays: &mut on_displays, #[cfg(all(debug_assertions, not(target_os = "android")))] dev_states: &mut empty_dev_states });
+                let host = spec.start(args, Start { proxy: self.proxy.clone(), slot, gpu: self.gpu.clone(), wayland, traced: false, dynamic: true, #[cfg(any(feature = "tooling", feature = "hot", all(debug_assertions, feature = "json"), test))] inspect_socket: self.inspect.is_some(), overlays: &mut overlays, on_display_close: &mut self.on_display_close, on_displays: &mut on_displays, #[cfg(all(debug_assertions, not(target_os = "android")))] dev_states: &mut empty_dev_states, guards: None });
                 self.hosts.push(host);
                 let mut live = false;
                 if let Some(Some(host)) = self.hosts.get_mut(slot) {
@@ -420,6 +420,8 @@ pub(crate) struct Start<'a> {
     pub(super) on_displays: &'a mut Vec<crate::app::OnDisplays>,
     #[cfg(all(debug_assertions, not(target_os = "android")))]
     pub(super) dev_states: &'a mut std::collections::HashMap<String, Vec<u8>>,
+    /// The shortcut and menu guards the host's stand-in attached, for the host to go on with.
+    pub(super) guards: Option<dormant::Guards>,
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
@@ -446,6 +448,13 @@ pub(crate) fn start<S: 'static>(mut spec: WindowSpec<S>, handle: Option<WindowHa
         return None;
     }
     let incoming = crate::open_url::incoming::listen(&spec.app);
+    if handle.is_none() && keeps_loop && dormant::fits(&spec.app, &args, &cx) {
+        spec.app.init_now();
+        // What `init` asked of its app needs the host at once.
+        if !spec.app.shared.core.asked() {
+            return Some(Box::new(dormant::Dormant::new(spec, args, cx, incoming)));
+        }
+    }
     Some(Box::new(Host::new(spec, handle, args, cx, keeps_loop, incoming)))
 }
 

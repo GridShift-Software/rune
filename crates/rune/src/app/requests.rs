@@ -211,6 +211,11 @@ pub(crate) struct SharedCore {
     pub(crate) quitting: AtomicBool,
     /// The owning host permanently finished or was rejected before starting; further work drops.
     closed: AtomicBool,
+    /// Something was asked of the app itself: until then a stand-in can hold its window host's
+    /// place (`window::dormant`). An overlay queued through the app doesn't count, since the loop
+    /// connects it without that host.
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "ios", target_os = "android"), allow(dead_code))]
+    asked: AtomicBool,
     /// `AppHandle::release_surface_buffers` asked the web host to reclaim idle WebGPU swap buffers
     /// without setting `WindowRequests::woken` (so `AppSpec::poll` is never falsely woken).
     #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
@@ -318,10 +323,22 @@ impl SharedCore {
             }
             *slot = Some(wake);
         }
-        self.wake();
+        self.wake_loop();
     }
 
     pub fn wake(&self) {
+        // Before the wake, so whoever it wakes sees it.
+        self.asked.store(true, Ordering::Release);
+        self.wake_loop();
+    }
+
+    /// Whether anything but an overlay was asked of the app so far.
+    #[cfg_attr(any(target_arch = "wasm32", target_os = "ios", target_os = "android"), allow(dead_code))]
+    pub(crate) fn asked(&self) -> bool {
+        self.asked.load(Ordering::Acquire)
+    }
+
+    fn wake_loop(&self) {
         if self.is_closed() {
             return;
         }
@@ -601,7 +618,7 @@ impl SharedCore {
             drop(builder);
             false
         } else {
-            self.wake();
+            self.wake_loop();
             true
         }
     }
