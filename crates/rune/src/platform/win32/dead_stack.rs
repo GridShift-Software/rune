@@ -24,7 +24,7 @@ const MIN_RELEASE: usize = 32 * 1024;
 fn dead_range(low: usize, here: usize) -> Option<(usize, usize)> {
     let top = here.checked_sub(MARGIN)? & !(PAGE - 1);
     let low = low.checked_next_multiple_of(PAGE)?;
-    (top > low && top - low >= MIN_RELEASE).then_some((low, top - low))
+    (top > low && top - low >= MIN_RELEASE).then(|| (low, top - low))
 }
 
 /// Discards the calling thread's stack pages below the current frame.
