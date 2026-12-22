@@ -103,7 +103,7 @@ pub(super) fn decode_texel_bytes(
 /// A straight-alpha texel premultiplied: each byte over 255, the colours times the alpha.
 #[inline(always)]
 #[allow(unsafe_code)]
-fn straight(c: [u8; 4]) -> [f32; 4] {
+pub(super) fn straight(c: [u8; 4]) -> [f32; 4] {
     #[cfg(target_arch = "x86_64")]
     // SAFETY: SSE2 is part of x86-64, and `out` holds four floats.
     unsafe {

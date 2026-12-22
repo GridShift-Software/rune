@@ -5,7 +5,7 @@
 //! interior eligibility once per instance instead of repeating them per pixel, keeping exact
 //! bit-for-bit equivalence with [`super::image`].
 
-use super::image::{decode_texel_bytes, image_gamut_from_flags, srgb_tables, wrap_texel};
+use super::image::{decode_texel_bytes, image_gamut_from_flags, srgb_tables, straight, wrap_texel};
 use super::super::bin::{Solid, TILE_W};
 use super::{clamp01, mix4, scale4, sd_rounded};
 use crate::render::Instance;
@@ -277,6 +277,12 @@ impl<'p> PreparedImage<'p> {
         [e(px[0]), e(px[1]), e(px[2]), a]
     }
 
+    /// Whether the picture mixes neighbouring texels of straight alpha that need no other colour
+    /// space, so that [`ImageRows`] may decode a run of them.
+    fn takes_runs(&self) -> bool {
+        self.gamut == 0 && !self.premultiplied && !self.nearest_at_centres
+    }
+
     #[inline]
     fn row_slice(&self, ty: i32) -> Option<&'p [u8]> {
         if ty < 0 || self.page_width == 0 {
@@ -494,8 +500,14 @@ struct HeldRow<'p> {
 pub(in crate::render::cpu_boot) struct ImageRows<'p> {
     columns: [Column; TILE_W as usize],
     len: usize,
+    /// The first source column and how many the tile takes, where it can decode them as one run.
+    run: Option<(usize, usize)>,
     held: [HeldRow<'p>; 2],
 }
+
+/// The longest run of source texels decoded at once: a tile of a picture at its own size takes one
+/// more than it has columns.
+const RUN: usize = TILE_W as usize + 2;
 
 impl<'p> ImageRows<'p> {
     /// The columns `x0..x1` of a tile.
@@ -504,7 +516,8 @@ impl<'p> ImageRows<'p> {
         let mut columns = [None; TILE_W as usize];
         for (c, x) in columns[..len].iter_mut().zip(x0..) { *c = prep.column(x as f32 + 0.5); }
         let held = || HeldRow { row: None, px: [[0.0; 4]; TILE_W as usize] };
-        Self { columns, len, held: [held(), held()] }
+        let run = if prep.takes_runs() { run_of(&columns[..len], prep.page_width) } else { None };
+        Self { columns, len, run, held: [held(), held()] }
     }
 
     /// Which of `held` is `row` at every column, taking it if neither is.
@@ -514,6 +527,18 @@ impl<'p> ImageRows<'p> {
         let at = 1 - keep;
         let held = &mut self.held[at];
         held.row = Some(row);
+        // Next to each other two columns share a texel, and stretched ones share both.
+        if let Some((first, len)) = self.run
+            && let Some(bytes) = row.and_then(|row| row.get(first * 4..(first + len) * 4))
+        {
+            let mut texels = [[0.0f32; 4]; RUN];
+            for (texel, c) in texels.iter_mut().zip(bytes.as_chunks::<4>().0) { *texel = straight(*c); }
+            for (out, column) in held.px[..self.len].iter_mut().zip(&self.columns) {
+                let Some((a, b, t)) = *column else { continue };
+                *out = mix4(texels[a as usize - first], texels[b as usize - first], t);
+            }
+            return at;
+        }
         for (out, column) in held.px[..self.len].iter_mut().zip(&self.columns) {
             *out = match *column {
                 None => [0.0; 4],
@@ -528,7 +553,8 @@ impl<'p> ImageRows<'p> {
     pub(in crate::render::cpu_boot) fn sample(&mut self, prep: &PreparedImage<'p>, row: &ImageRow<'p>, out: &mut [[f32; 4]; TILE_W as usize]) {
         let top = self.hold(prep, row.row0, 1);
         let out = &mut out[..self.len];
-        if prep.nearest_at_centres {
+        // On the middle of a source row the one below it has no share.
+        if prep.nearest_at_centres || row.fy == 0.0 {
             out.copy_from_slice(&self.held[top].px[..self.len]);
         } else {
             let bottom = self.hold(prep, row.row1, top);
@@ -540,6 +566,18 @@ impl<'p> ImageRows<'p> {
             for o in out { *o = prep.finish_interior(*o); }
         }
     }
+}
+
+/// The source columns `columns` take, first and count, when they are all of the page and no more
+/// than [`RUN`].
+fn run_of(columns: &[Column], page_width: u32) -> Option<(usize, usize)> {
+    let (mut first, mut last) = (i32::MAX, i32::MIN);
+    for column in columns {
+        let (a, b, _) = (*column)?;
+        (first, last) = (first.min(a).min(b), last.max(a).max(b));
+    }
+    let len = usize::try_from(last.checked_sub(first)?).ok()? + 1;
+    (first >= 0 && (last as u32) < page_width && len <= RUN).then_some((first as usize, len))
 }
 
 /// Conservative corner radii for `Solid` interior detection: zero radii stay zero (100% interior

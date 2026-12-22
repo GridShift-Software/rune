@@ -1,6 +1,6 @@
 use super::super::super::{Image, Scene, Target, blend, paint};
 use super::super::Clip;
-use super::{PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra};
+use super::{ImageRows, PreparedImage, is_span_opaque, swizzle_opaque_rgba_to_bgra};
 use crate::pixels::{ImageAtlas, Pixels};
 use crate::render::instance::shader_consts as sc;
 use crate::render::{Instance, KIND_IMAGE, KIND_RECT, LayerSpec, NO_CLIP, pack_fade};
@@ -384,6 +384,47 @@ fn scaled_and_filtered_images_nearest_and_bilinear_match_oracle() {
         (w, h),
         clear,
     );
+}
+
+/// Between pixels a picture mixes texels that its neighbours need too, so a tile decodes a row of
+/// them once.
+#[test]
+fn pictures_between_pixels_match_oracle() {
+    let size = (192u32, 128u32);
+    let mut images = ImageAtlas::default();
+    let _guard = place_pixels(&mut images, 8, 8, [255, 0, 255, 255].repeat(64));
+    let opaque = place_pixels(&mut images, 100, 61, make_rgba_pattern(100, 61, |_, _| 255));
+    let mixed = place_pixels(&mut images, 48, 48, make_rgba_pattern(48, 48, |x, y| [0, 255, 3, 140][((x * 3 + y) % 4) as usize]));
+    let small = place_pixels(&mut images, 5, 4, make_rgba_pattern(5, 4, |x, _| (x * 60) as u8));
+    let page = |placed: crate::pixels::Placed| {
+        let page = &images.pages[placed.page];
+        Image::untracked(page.width, std::borrow::Cow::Borrowed(page.data()))
+    };
+    let goes_by_runs = |i: &Instance, placed, x0| {
+        let page = page(placed);
+        let prep = PreparedImage::new(i, &page).expect("a valid picture");
+        ImageRows::new(&prep, x0, x0 + 64).run.is_some()
+    };
+    for [dx, dy] in [[0.25, 0.0], [0.0, 0.25], [0.49, 0.51], [0.996_093_75, 0.003_906_25], [-20.3, -7.7]] {
+        for (alpha, flags) in [(1.0, 0), (0.4, 0), (1.0, sc::IMAGE_FLAG_PREMULTIPLIED), (1.0, sc::IMAGE_FLAG_INVERT), (0.7, sc::IMAGE_FLAG_TINT)] {
+            let mut own = image_inst([6.0 + dx, 4.0 + dy, 100.0, 61.0], opaque, flags, 1);
+            let mut round = image_inst([110.0 + dx, 10.0 + dy, 48.0, 48.0], mixed, flags, 1);
+            round.radii = [9.0; 4];
+            round.clip = [112.0, 14.5, 150.0, 50.0];
+            let mut stretched = image_inst([10.0 + dx, 70.0 + dy, 150.0, 40.0], small, flags, 1);
+            let mut shrunk = image_inst([166.0 + dx, 70.0 + dy, 20.0, 30.0], opaque, flags, 1);
+            for i in [&mut own, &mut round, &mut stretched, &mut shrunk] { i.fill[3] = alpha; }
+            if flags & sc::IMAGE_FLAG_TINT != 0 {
+                for i in [&mut own, &mut round] { i.fill = [0.18, 0.52, 0.35, alpha]; }
+            }
+            let plain = flags & sc::IMAGE_FLAG_PREMULTIPLIED == 0;
+            assert_eq!(goes_by_runs(&own, opaque, 0), plain, "at its own size");
+            assert_eq!(goes_by_runs(&stretched, small, 64), plain, "stretched");
+            assert!(!goes_by_runs(&shrunk, opaque, 128), "a run holds no more texels than a tile of its own size takes");
+            let label = format!("between pixels at {dx}, {dy}, alpha {alpha}, flags {flags}");
+            assert_matches_oracle(&label, &[own, round, stretched, shrunk], &images, size, [0.07, 0.11, 0.16, 0.6]);
+        }
+    }
 }
 
 #[test]
