@@ -1,11 +1,17 @@
 use super::*;
 
+thread_local! {
+    /// Whether the loop's last turn ended with no [`Windows::cleanup`] since.
+    static TURN_ENDED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 impl Windows {
     pub(super) fn resume_hosts(&mut self, event_loop: &ActiveEventLoop) {
         self.guard(event_loop, |this| {
             let _handling = crate::quit::handling();
             let Some(factory) = this.factory.take() else { return };
             clear_pending_hover();
+            TURN_ENDED.set(false);
             #[cfg(any(target_os = "macos", target_os = "windows"))]
             reset_device_events();
             crate::marks::mark("loop.resumed");
@@ -169,17 +175,7 @@ impl Windows {
             }
             // A window or overlay that closed, or a window/overlay queued this turn,
             // is reconciled before the loop sleeps.
-            if needs_turn_cleanup(
-                this.hosts.iter().flatten().map(|host| TurnCleanupHostFlags {
-                    finished: host.finished(),
-                    pending_overlays: host.has_pending_overlays(),
-                    pending_shared_windows: host.has_pending_shared_windows(),
-                    pending_focus_window: host.has_pending_focus_window(),
-                }),
-                crate::windows::has_opened(),
-                crate::quit::cleanup::has_pending_quit(),
-                this.needs_wayland_flash_cleanup(),
-            ) {
+            if this.turn_needs_cleanup() {
                 this.cleanup(event_loop);
             }
             this.poll_quit_cleanup(event_loop);
@@ -285,7 +281,35 @@ impl Windows {
             if !event_loop.exiting() { sync_device_events(&this.hosts, event_loop); }
             event_loop.set_control_flow(if animating { ControlFlow::Poll }
                 else { deadline.map_or(ControlFlow::Wait, |at| ControlFlow::WaitUntil(crate::time::for_winit(at))) });
+            TURN_ENDED.set(true);
         });
+    }
+
+    /// Whether a host closed, or anything this turn asked for a window, an overlay, the focus or
+    /// the end of the app (see [`needs_turn_cleanup`]).
+    fn turn_needs_cleanup(&self) -> bool {
+        needs_turn_cleanup(
+            self.hosts.iter().flatten().map(|host| TurnCleanupHostFlags {
+                finished: host.finished(),
+                pending_overlays: host.has_pending_overlays(),
+                pending_shared_windows: host.has_pending_shared_windows(),
+                pending_focus_window: host.has_pending_focus_window(),
+            }),
+            crate::windows::has_opened(),
+            crate::quit::cleanup::has_pending_quit(),
+            self.needs_wayland_flash_cleanup(),
+        )
+    }
+
+    /// Whether the [`Self::cleanup`] asked for has nothing to do: it is the one a turn starts with,
+    /// before any event, and nothing was asked for since the last turn ended. That end settled the
+    /// rest (session lock, parked GPUs, watches), and each event cleans up after itself.
+    pub(in crate::window) fn starts_clean(&self, event_loop: &ActiveEventLoop) -> bool {
+        TURN_ENDED.replace(false)
+            && !event_loop.exiting()
+            && !self.quit_cleanup.is_active()
+            && self.retired_gpus.is_empty()
+            && !self.turn_needs_cleanup()
     }
 
     pub(super) fn exit_hosts(&mut self, event_loop: &ActiveEventLoop) {

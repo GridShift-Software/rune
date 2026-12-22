@@ -8,6 +8,9 @@ impl Windows {
         if self.panic.is_panicking() {
             return;
         }
+        if self.starts_clean(event_loop) {
+            return;
+        }
         if !event_loop.exiting() {
             self.session_lock.poll(event_loop);
             if !self.quit_cleanup.is_active()

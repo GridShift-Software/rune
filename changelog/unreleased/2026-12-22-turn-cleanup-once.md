@@ -1,0 +1,1 @@
+- A turn of the event loop that starts with nothing to clean up no longer goes through the windows' whole cleanup again.
