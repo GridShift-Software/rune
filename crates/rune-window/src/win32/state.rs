@@ -345,6 +345,22 @@ impl WindowState {
         old_flags.apply_diff(window, new_flags);
     }
 
+    /// Records the flags `window` was just created with. Their styles are on it already, so
+    /// nothing is applied unless Windows changed some of them.
+    pub(crate) fn adopt_created_flags(mut this: MutexGuard<'_, Self>, window: HWND, flags: WindowFlags) {
+        // SAFETY: reads the style bits of a live window owned by this thread.
+        let live = unsafe {
+            (GetWindowLongW(window, GWL_STYLE) as u32, GetWindowLongW(window, GWL_EXSTYLE) as u32)
+        };
+        if !flags.frameless() || flags.to_window_styles() != live {
+            Self::set_window_flags(this, window, |f| *f = flags);
+            return;
+        }
+        let old_flags = this.window_flags;
+        this.window_flags = flags;
+        this.finish_window_flags_update(old_flags);
+    }
+
     pub(crate) fn set_fullscreen_flags<F>(
         mut this: MutexGuard<'_, Self>,
         window: HWND,
@@ -417,6 +433,12 @@ impl WindowFlags {
         self
     }
 
+    /// Whether the window has no frame to style or to theme: one created layered gets every pixel
+    /// from `UpdateLayeredWindowIndirect`, and without decorations nothing else draws in it.
+    pub(crate) fn frameless(self) -> bool {
+        self.contains(Self::LAYERED) && !self.contains(Self::MARKER_DECORATIONS)
+    }
+
     /// Computes the exact Win32 `(WS_*, WS_EX_*)` pair for these flags.
     pub(crate) fn to_window_styles(self) -> (WINDOW_STYLE, WINDOW_EX_STYLE) {
         let mut style = WS_CAPTION | WS_BORDER | WS_CLIPSIBLINGS | WS_SYSMENU;
@@ -445,7 +467,17 @@ impl WindowFlags {
         if self.contains(Self::MINIMIZED) { style |= WS_MINIMIZE; }
         if self.contains(Self::IGNORE_CURSOR_EVENT) { style_ex |= WS_EX_TRANSPARENT | WS_EX_LAYERED; }
         if self.contains(Self::CLIP_CHILDREN) { style |= WS_CLIPCHILDREN; }
-        if self.contains(Self::LAYERED) { style_ex |= WS_EX_LAYERED; }
+        if self.contains(Self::LAYERED) {
+            style_ex |= WS_EX_LAYERED;
+            // Any caption style would still have the theme engine lay a caption out, with GDI
+            // fonts and `TextShaping.dll`, on the first move and the first show. `WS_POPUP`,
+            // because Windows gives a top-level window that is neither a popup nor a child its
+            // caption back.
+            if self.frameless() {
+                style = (style & !(WS_CAPTION | WS_BORDER | WS_SYSMENU)) | WS_POPUP;
+                style_ex &= !WS_EX_WINDOWEDGE;
+            }
+        }
         if self.contains(Self::NO_ACTIVATE) { style_ex |= WS_EX_NOACTIVATE; }
         if self.contains(Self::TOOL_WINDOW) {
             style_ex |= WS_EX_TOOLWINDOW;

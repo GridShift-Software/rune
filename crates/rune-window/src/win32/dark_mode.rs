@@ -18,6 +18,7 @@ use crate::window::Theme;
 
 use super::dll::{self, WCA_USEDARKMODECOLORS, WindowCompositionAttribData};
 use super::encode_wide;
+use super::state::WindowFlags;
 
 pub(crate) fn win10_build_version() -> Option<u32> {
     static BUILD: OnceLock<Option<u32>> = OnceLock::new();
@@ -49,24 +50,36 @@ fn light_theme_name() -> &'static [u16] {
     NAME.get_or_init(|| encode_wide(""))
 }
 
+/// `preferred_theme`, or the system dark-mode preference when `None`: what [`try_theme`] applies.
+fn resolved_theme(preferred_theme: Option<Theme>) -> Theme {
+    let is_dark = dark_mode_supported()
+        && match preferred_theme {
+            Some(theme) => theme == Theme::Dark,
+            None => should_use_dark_mode(),
+        };
+    if is_dark { Theme::Dark } else { Theme::Light }
+}
+
+/// [`try_theme`] for a window that has a frame, menu or scroll bar to theme; the theme alone for
+/// one that has not.
+pub(crate) fn theme_window(hwnd: HWND, flags: WindowFlags, preferred_theme: Option<Theme>) -> Theme {
+    if flags.frameless() { resolved_theme(preferred_theme) } else { try_theme(hwnd, preferred_theme) }
+}
+
 /// Applies `preferred_theme` (or follows the system dark-mode preference when `None`) to `hwnd`.
 ///
 /// Must be called outside any `WindowState` mutex lock because `SetWindowTheme` and
 /// `SetWindowCompositionAttribute` can dispatch synchronous Win32 messages.
-pub(crate) fn try_theme(hwnd: HWND, preferred_theme: Option<Theme>) -> Theme {
+fn try_theme(hwnd: HWND, preferred_theme: Option<Theme>) -> Theme {
     if dark_mode_supported() {
-        let is_dark = match preferred_theme {
-            Some(theme) => theme == Theme::Dark,
-            None => should_use_dark_mode(),
-        };
-        let theme = if is_dark { Theme::Dark } else { Theme::Light };
+        let theme = resolved_theme(preferred_theme);
         let name = match theme {
             Theme::Dark => dark_theme_name(),
             Theme::Light => light_theme_name(),
         };
         // SAFETY: `hwnd` is a valid window handle and `name` is NUL-terminated UTF-16.
         let ok = unsafe { SetWindowTheme(hwnd, name.as_ptr(), ptr::null()) } >= 0;
-        if ok && set_dark_mode_for_window(hwnd, is_dark) {
+        if ok && set_dark_mode_for_window(hwnd, theme == Theme::Dark) {
             return theme;
         }
     }

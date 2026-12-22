@@ -57,7 +57,7 @@ use crate::window::{
 };
 
 use super::cursor::{set_window_cursor, set_window_cursor_visible};
-use super::dark_mode::try_theme;
+use super::dark_mode::theme_window;
 use super::dpi::{dpi_to_scale_factor, enable_non_client_dpi_scaling, hwnd_dpi};
 use super::event_loop::{DESTROY_MSG_ID, EventLoopThreadExecutor, Win32ActiveLoop};
 use super::fullscreen::{
@@ -493,9 +493,10 @@ impl WindowBackend for Win32Window {
     fn set_theme(&self, theme: Option<Theme>) {
         let (window, state) = (self.window, Arc::clone(&self.window_state));
         self.thread_executor.execute_in_thread(move || {
-            // Store `preferred_theme` BEFORE `try_theme`, outside `window_state_lock()`.
+            // Store `preferred_theme` BEFORE `theme_window`, outside `window_state_lock()`.
             state.lock().unwrap_or_else(|e| e.into_inner()).preferred_theme = theme;
-            let current = try_theme(window.raw(), theme);
+            let flags = state.lock().unwrap_or_else(|e| e.into_inner()).window_flags;
+            let current = theme_window(window.raw(), flags, theme);
             state.lock().unwrap_or_else(|e| e.into_inner()).current_theme = current;
         });
     }
@@ -638,7 +639,7 @@ impl InitData<'_> {
             }
             // SAFETY: `window` is a freshly created HWND on this UI thread.
             let scale_factor = dpi_to_scale_factor(unsafe { hwnd_dpi(window) });
-            let current_theme = try_theme(window, self.attributes.preferred_theme);
+            let current_theme = theme_window(window, self.window_flags, self.attributes.preferred_theme);
             let ws = WindowState::new(
                 &self.attributes,
                 scale_factor,
@@ -647,10 +648,10 @@ impl InitData<'_> {
             );
             let atomics = Arc::clone(&ws.atomics);
             let state = Arc::new(Mutex::new(ws));
-            WindowState::set_window_flags(
+            WindowState::adopt_created_flags(
                 state.lock().unwrap_or_else(|e| e.into_inner()),
                 window,
-                |f| *f = self.window_flags,
+                self.window_flags,
             );
             enable_non_client_dpi_scaling(window);
             // SAFETY: starts new windows with IME disabled until explicitly allowed.

@@ -13,13 +13,13 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
     WM_NCCALCSIZE,
     WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_APPWINDOW, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_STATICEDGE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP,
+    WS_EX_WINDOWEDGE, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_SYSMENU,
 };
 
 use crate::backend::WindowBackend;
 use crate::dpi::{PhysicalPosition, PhysicalSize};
-use crate::platform::windows::WindowAttributesExtWindows;
-use crate::window::WindowAttributes;
+use crate::platform::windows::{CreatedStyles, WindowAttributesExtWindows};
+use crate::window::{WindowAttributes, WindowLevel};
 
 use super::dpi::{apply_autohide_taskbar_insets, autohide_candidate_edges};
 use super::event_loop::{
@@ -113,12 +113,20 @@ fn top_level_borderless_keeps_frame_styles_while_child_and_fullscreen_strip_them
         | WindowFlags::TOOL_WINDOW
         | WindowFlags::NO_ACTIVATE
         | WindowFlags::LAYERED;
-    let (_, created_ex) = created.to_window_styles();
+    let (created_style, created_ex) = created.to_window_styles();
     assert_eq!(
         created_ex,
-        WS_EX_WINDOWEDGE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
+        WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
         "a layered tool window is born with every style it needs and no taskbar button"
     );
+    assert_eq!(
+        created_style & (WS_CAPTION | WS_BORDER | WS_SYSMENU | WS_POPUP),
+        WS_POPUP,
+        "a layered window without decorations has no caption for the theme engine to lay out"
+    );
+    let (framed_style, framed_ex) = (created | WindowFlags::MARKER_DECORATIONS).to_window_styles();
+    assert_eq!(framed_style & (WS_CAPTION | WS_BORDER | WS_POPUP), WS_CAPTION | WS_BORDER);
+    assert_eq!(framed_ex & WS_EX_WINDOWEDGE, WS_EX_WINDOWEDGE);
 
     let (child_style, child_ex) = (top_level | WindowFlags::CHILD).to_window_styles();
     assert_eq!(child_style & WS_CHILD, WS_CHILD);
@@ -141,6 +149,37 @@ fn top_level_borderless_keeps_frame_styles_while_child_and_fullscreen_strip_them
             0
         );
     }
+}
+
+#[test]
+fn a_window_created_layered_keeps_the_styles_it_was_born_with() {
+    let mut lp = NcCalcTestLoop::new();
+    // Smaller than the least size Windows gives a window with a caption.
+    let expected = PhysicalSize::new(64u32, 24u32);
+    let win = lp.create_window(
+        WindowAttributes::default()
+            .with_decorations(false)
+            .with_resizable(false)
+            .with_window_level(WindowLevel::AlwaysOnTop)
+            .with_created_styles(CreatedStyles {
+                tool_window: true,
+                no_activate: true,
+                layered: true,
+                click_through: false,
+            })
+            .with_position(PhysicalPosition::new(40i32, 40i32))
+            .with_inner_size(expected),
+    );
+    let hwnd = win.hwnd();
+    // SAFETY: reads style bits of a live HWND owned by this test thread.
+    let live = unsafe {
+        (GetWindowLongW(hwnd, GWL_STYLE) as u32, GetWindowLongW(hwnd, GWL_EXSTYLE) as u32)
+    };
+    let flags = win.window_state_lock().window_flags;
+    assert!(flags.frameless());
+    assert_eq!(live, flags.to_window_styles(), "created as its flags ask, with nothing to apply after");
+    assert_eq!(live.0 & (WS_CAPTION | WS_SYSMENU | WS_POPUP), WS_POPUP);
+    assert_eq!((win.inner_size(), win.outer_size()), (expected, expected));
 }
 
 #[test]

@@ -31,7 +31,7 @@ use crate::platform::windows::{
 };
 use crate::window::WindowId;
 
-use super::dark_mode::try_theme;
+use super::dark_mode::theme_window;
 use super::event_loop::DEFERRED_ACTION_MSG_ID;
 pub(crate) use super::standalone::{
     create_standalone_hwnd, destroy_standalone_hwnd, dispatch_standalone_mouse_button,
@@ -230,7 +230,8 @@ pub(crate) unsafe fn handle_system_settings_change(
         let follow_system_theme =
             msg == WM_SETTINGCHANGE && userdata.window_state_lock().preferred_theme.is_none();
         if follow_system_theme {
-            let new_theme = try_theme(window, None);
+            let flags = userdata.window_state_lock().window_flags;
+            let new_theme = theme_window(window, flags, None);
             let changed = {
                 let mut state = userdata.window_state_lock();
                 let diff = state.current_theme != new_theme;
