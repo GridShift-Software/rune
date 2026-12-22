@@ -163,7 +163,9 @@ impl Default for ElPool {
             lease: procwatch::Lease::empty(&EL_POOL_GAUGE),
         }
     }
+}
 
+impl ElPool {
     #[inline]
     fn take_needs_hook_registration(&mut self) -> bool {
         if self.hooks_registered {
@@ -278,12 +280,8 @@ impl Default for ElPool {
         None
     }
 
-    /// Takes out the buffers no build needed through the last [`SURPLUS_COMMITS`] commits.
-    ///
-    /// A container that outgrows its buffer returns it to a larger bucket than the one it takes
-    /// from: five `.child()` calls take a 4-slot buffer and park an 8-slot one. Rebuilt every
-    /// frame, each such container would park one more buffer per frame that nothing ever takes,
-    /// up to `MAX_CHILDREN_POOL_BYTES`.
+    /// Takes out the buffers no build needed through the last [`SURPLUS_COMMITS`] commits: those
+    /// of a page that is gone, and those of lists that no longer grow as long.
     fn take_surplus_children(&mut self) -> Vec<Vec<El>> {
         self.commits_since_look += 1;
         if self.commits_since_look < SURPLUS_COMMITS {
@@ -544,36 +542,50 @@ fn take_children(min_cap: usize) -> Vec<El> {
     popped.unwrap_or_default()
 }
 
-/// Pushes `child` into `children`, popping a recycled child buffer from `EL_POOL` when
-/// transitioning from an empty unallocated `Vec::new()`.
+/// Moves `children` into a pooled buffer with room for `more`, and parks the one it leaves.
+///
+/// `Vec` growing by itself would return a larger buffer than the list took: five `.child()` calls
+/// take 4 slots and give back 8. The next commit asks for 4 again, so every such list allocated a
+/// buffer per commit and parked one more that nothing asked for. Does nothing when the pool has no
+/// such buffer: `Vec` then grows as usual, and the next commit finds what it grew to.
+#[inline(never)]
+fn grow_from_pool(children: &mut Vec<El>, more: usize) {
+    let mut roomy = take_children(children.len().saturating_add(more));
+    if roomy.capacity() == 0 {
+        return;
+    }
+    roomy.append(children);
+    recycle_children(std::mem::replace(children, roomy));
+}
+
+/// Pushes `child` into `children`, whose buffer comes from `EL_POOL`.
 #[inline]
 pub(crate) fn push_child(children: &mut Vec<El>, child: El) {
-    if children.capacity() == 0 {
-        *children = take_children(1);
+    if children.len() == children.capacity() {
+        grow_from_pool(children, 1);
     }
     children.push(child);
 }
 
-/// Extends `children` with `iter`, popping a size-classed or large recycled child buffer from
-/// `EL_POOL` when transitioning from an empty unallocated `Vec::new()` to a non-empty buffer.
+/// Extends `children`, whose buffer comes from `EL_POOL`, with `iter`.
 #[inline]
 pub(crate) fn extend_children(children: &mut Vec<El>, iter: impl IntoIterator<Item = El>) {
     let mut iter = iter.into_iter();
-    if children.capacity() == 0 {
-        let (lower, upper) = iter.size_hint();
-        if lower > 0 {
-            *children = take_children(lower);
-        } else if upper != Some(0) {
-            if let Some(first) = iter.next() {
-                let min_cap = upper.map_or(1, |u| u.max(1));
-                *children = take_children(min_cap);
-                children.push(first);
-            } else {
-                return;
-            }
+    let (lower, upper) = iter.size_hint();
+    if children.capacity() == 0 && lower == 0 && upper != Some(0) {
+        let Some(first) = iter.next() else { return };
+        *children = take_children(upper.map_or(1, |u| u.max(1)));
+        children.push(first);
+    } else if lower > children.capacity() - children.len() {
+        grow_from_pool(children, lower);
+    }
+    if upper == Some(lower) {
+        children.extend(iter);
+    } else {
+        for child in iter {
+            push_child(children, child);
         }
     }
-    children.extend(iter);
 }
 
 #[inline(always)]
@@ -745,7 +757,7 @@ pub(crate) fn recycle_handlers_rc(mut rc: Rc<Handlers>) {
                     Some(rc)
                 }
             }
-            Err(_) => Some(rc),
+            None => Some(rc),
         })
         .ok()
         .flatten();

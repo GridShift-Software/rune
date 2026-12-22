@@ -700,15 +700,36 @@ fn batched_recycle_scratch_reuses_with_zero_allocs_and_drains_on_trim_and_rest()
 }
 
 #[test]
-fn containers_that_outgrow_their_buffer_do_not_grow_the_pool_every_commit() {
+fn lists_that_outgrow_their_buffer_grow_through_the_pool() {
     pool::clear_pool();
-    // Five `.child()` calls take a 4-slot buffer and return an 8-slot one.
-    let outgrows = || col().child(el()).child(el()).child(el()).child(el()).child(el());
-    for _ in 0..600 {
-        drop(outgrows());
+    // Lists of 5, 20 and 70 built one child at a time, one whose length nobody knows, and a list
+    // that is extended twice, beside a hundred rows of one child each.
+    let page = || {
+        let list = |n: usize| (0..n).fold(col(), |list, _| list.child(el()));
+        let some = |n: usize| col().children((0..n).filter(|i| i % 2 == 0).map(|_| el()));
+        col()
+            .child(list(5))
+            .child(list(20))
+            .child(list(70))
+            .child(some(30))
+            .child(some(12).children((0..9).map(|_| el())))
+            .children((0..100).map(|_| row().child(el())))
+    };
+    for _ in 0..16 {
+        drop(page());
         pool::end_commit();
     }
-    assert!(pool::children_pool_len() <= 9, "ten seconds of frames left {} buffers", pool::children_pool_len());
+    let (buffers, bytes) = (pool::children_pool_len(), pool::pool_bytes());
+    pool::reset_pool_stats();
+    let before = allocs();
+    for _ in 0..600 {
+        drop(page());
+        pool::end_commit();
+    }
+    assert_eq!(allocs() - before, 0, "a page built again finds every buffer it returned");
+    assert_eq!(pool::pool_stats().children_misses, 0);
+    assert_eq!((pool::children_pool_len(), pool::pool_bytes()), (buffers, bytes), "ten seconds of frames leave the pool as it was");
+    assert!(bytes < 160 * 1024, "one-child rows keep their small buffers, {bytes} B in all");
 }
 
 #[test]
