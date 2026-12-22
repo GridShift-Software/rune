@@ -693,11 +693,11 @@ impl Solid {
         (a, b)
     }
 
-    /// Whether the row with centre `y` crosses one of the round corners [`Self::span`] leaves out
-    /// whole, and [`Self::row`] follows.
-    pub(super) fn bends(&self, y: f32) -> bool {
+    /// Rows with a centre above the first or below the second cross one of the round corners
+    /// [`Self::span`] leaves out whole, and [`Self::row`] follows.
+    pub(super) fn bent(&self) -> (f32, f32) {
         let r = self.radii.iter().fold(0.0f32, |a, &r| a.max(r));
-        r > 0.0 && (y - self.edges[1]).min(self.edges[3] - y) < r
+        if r > 0.0 { (self.edges[1] + r, self.edges[3] - r) } else { (f32::NEG_INFINITY, f32::INFINITY) }
     }
 
     /// The radii at row `y`'s left and right, how far the row is in from the edge they round, and

@@ -86,6 +86,60 @@ fn rows_and_columns_round_as_the_library_does() {
     }
 }
 
+/// A rounded box under a plain clip takes its rows by their four breaks alone, and paints as it
+/// does under a rounded clip far outside, which takes the general cut.
+#[test]
+fn rounded_boxes_paint_the_same_by_their_own_breaks() {
+    use super::super::super::{Scene, Target, paint};
+    use crate::pixels::ImageAtlas;
+    use crate::render::{ClipCurve, Instance, KIND_GRADIENT, KIND_RECT, NO_CLIP};
+    use crate::text::Atlas;
+
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = |lo: f32, hi: f32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        lo + (hi - lo) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+    };
+    let size = (160u32, 96u32);
+    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
+    let painted = |i: Instance| {
+        let scene = Scene::new(std::slice::from_ref(&i), &atlas, &images, size, [0.1, 0.2, 0.3, 0.9]).srgb_blend(true);
+        let mut out = vec![0u8; (size.0 * size.1 * 4) as usize];
+        paint(&scene, &mut Target::new(&mut out, size.0, size.1), 1).expect("paints the box");
+        out
+    };
+    for case in 0..400 {
+        let at = |v: f32| if case % 2 == 0 { v.round() } else { v };
+        let rect = [at(next(-20.0, 120.0)), at(next(-20.0, 70.0)), at(next(0.5, 90.0)), at(next(0.5, 70.0))];
+        let radii = std::array::from_fn(|_| match next(0.0, 5.0) as u32 {
+            0 => 0.0,
+            1 => -next(0.0, 30.0),
+            _ => next(0.0, 40.0),
+        });
+        let plain = Instance {
+            rect,
+            radii,
+            fill: [0.4, 0.3, 0.2, 0.5],
+            border: if case % 3 == 0 { [0.5, 0.1, 0.4, 0.6] } else { [0.0; 4] },
+            params: [
+                if case % 3 == 0 { next(0.5, 6.0) } else { 0.0 },
+                if case % 3 == 1 { KIND_GRADIENT } else { KIND_RECT },
+                0.0,
+                1.0,
+            ],
+            uv: if case % 3 == 1 { [0.1, 0.5, 0.3, 0.7] } else { [0.0; 4] },
+            clip: NO_CLIP,
+            fade: [0; 4],
+        };
+        let mut far = plain;
+        far.clip = [-4000.0, -4000.0, 4000.0, 4000.0];
+        far.round_clip(9.0, ClipCurve::Circular);
+        assert!(painted(plain) == painted(far), "case {case}: {rect:?} {radii:?}");
+    }
+}
+
 #[test]
 fn f16_rounds_toward_zero_and_matches_f16x4() {
     let samples = [

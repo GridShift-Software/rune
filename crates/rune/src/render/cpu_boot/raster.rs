@@ -489,10 +489,10 @@ impl Painter<'_, '_> {
         // The box's own outline, whatever inner box of a border `solid` is. A colour that isn't
         // finite isn't clear at no coverage, so its box is shaded whole.
         let finite = || i.fill.iter().chain(&i.border).chain(&i.uv).all(|v| v.is_finite());
-        let outline = solid.filter(|s| s.radii != [0.0; 4] && finite()).map(|_| Solid {
-            edges: [i.rect[0], i.rect[1], i.rect[0] + i.rect[2], i.rect[1] + i.rect[3]],
-            radii: i.radii,
-            inset: 0.0,
+        let outline = solid.filter(|s| s.radii != [0.0; 4] && finite()).map(|_| {
+            let edges = [i.rect[0], i.rect[1], i.rect[0] + i.rect[2], i.rect[1] + i.rect[3]];
+            let outline = Solid { edges, radii: i.radii, inset: 0.0 };
+            (outline, outline.bent())
         });
         let segs = self.segments(r, solid, clip);
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
@@ -503,7 +503,7 @@ impl Painter<'_, '_> {
             let (whole, mut inside, mut touched) = (seg.whole, seg.solid, (r[0], r[2]));
             // A segment holds for a run of rows, so it leaves a corner's square out whole. On a
             // row of its own only the few pixels the arc crosses need their distance taken.
-            if let (Some(s), Some(o)) = (&solid, &outline) && o.bends(py) {
+            if let (Some(s), Some((o, bent))) = (&solid, &outline) && (py < bent.0 || py > bent.1) {
                 inside = centres(intersect(s.row(py), whole), r[0], r[2]);
                 touched = centres(o.touched(py, i.params[2].max(shader_consts::SOFT_MIN)), r[0], r[2]);
             }

@@ -14,9 +14,9 @@ use crate::render::Instance;
 /// The pixels of row `py` the image covers whole, and those it covers at all, with round corners
 /// followed along their arcs (`seg.solid` leaves a corner's square out for all of its rows).
 #[inline]
-fn row_cover(interior: Option<&Solid>, outline: &Solid, seg: &Segment, py: f32, r: [u32; 4]) -> ((u32, u32), (u32, u32)) {
+fn row_cover(interior: Option<&Solid>, (outline, bent): &(Solid, (f32, f32)), seg: &Segment, py: f32, r: [u32; 4]) -> ((u32, u32), (u32, u32)) {
     match interior {
-        Some(s) if outline.bends(py) => (
+        Some(s) if py < bent.0 || py > bent.1 => (
             centres(intersect(s.row(py), seg.whole), r[0], r[2]),
             centres(outline.touched(py, 0.5), r[0], r[2]),
         ),
@@ -35,6 +35,7 @@ impl Painter<'_, '_> {
             return;
         };
         let (interior, outline) = (prep.interior(), prep.outline());
+        let outline = (outline, outline.bent());
         let segs = self.segments(r, interior, clip);
         if self.depth == 0
             && let Some(d1) = prep.direct_1to1()

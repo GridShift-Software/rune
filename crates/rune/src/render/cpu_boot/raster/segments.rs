@@ -304,6 +304,31 @@ impl Painter<'_, '_> {
                     });
                     return out;
                 }
+                // A rounded box under a clip that is whole on every row has the four breaks of
+                // `solid_breaks` alone, in order unless it is too small for its own corners.
+                if is_whole && whole.0 <= whole.1 && let Some(s) = &solid {
+                    let [_, y0, _, y1] = s.edges;
+                    let (top, bottom) = s.bands();
+                    let breaks = [row_from(y0 + s.inset), row_from(y0 + top), row_past(y1 - bottom), row_past(y1 - s.inset)];
+                    let breaks = breaks.map(|b| b.clamp(r[1], r[3]));
+                    if breaks.is_sorted() {
+                        let mut ya = r[1];
+                        for yb in breaks.into_iter().chain([r[3]]) {
+                            if yb <= ya { continue; }
+                            let (pa, pb) = (ya as f32 + 0.5, (yb - 1) as f32 + 0.5);
+                            let inside = intersect(intersect(s.span(pa), s.span(pb)), whole);
+                            out.push(Segment {
+                                y1: yb,
+                                solid: centres(inside, r[0], r[2]),
+                                whole,
+                                vis: Ranges::single(r[0], r[2]),
+                                faded: false,
+                            });
+                            ya = yb;
+                        }
+                        return out;
+                    }
+                }
             }
         }
         let mut breaks = std::mem::take(&mut self.breaks);
