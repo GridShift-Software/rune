@@ -26,6 +26,8 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) first_wake: crate::window::poll_pace::FirstWake,
     /// When a frame last changed what is on the screen.
     pub(in crate::overlay) shown_at: Option<crate::time::Instant>,
+    /// The tick that a frame which was asked for waits for.
+    pub(in crate::overlay) frame_waits: Option<crate::time::Instant>,
     /// A rest was asked for and waits for a frame that waits for its tick.
     pub(in crate::overlay) rest_waits: bool,
     /// The most instances a frame had since the overlay last started over.
@@ -238,6 +240,7 @@ impl OverlayCore {
             poll_pace: crate::window::poll_pace::PollPace::default(),
             first_wake: crate::window::poll_pace::FirstWake::default(),
             shown_at: None,
+            frame_waits: None,
             rest_waits: false,
             most_drawn: 0,
             pace_grid: None,
@@ -510,7 +513,7 @@ impl OverlayCore {
 
     /// That tick, if a frame asked for now waits for it: a refresh gets one frame while something
     /// moves.
-    pub(in crate::overlay) fn taken_until(&self) -> Option<crate::time::Instant> {
+    fn taken_until(&self) -> Option<crate::time::Instant> {
         self.next_tick().filter(|next| self.cpu.as_ref().is_some_and(|cpu| cpu.refresh_is_taken(*next)))
     }
 
@@ -538,7 +541,9 @@ impl OverlayCore {
             missed_this_turn: self.turn_frame.missed(),
             held: self.frame_hold.is_holding(),
         };
-        if !matches!(frame::turn(gate, crate::time::now), frame::Turn::Draw) {
+        let turn = frame::turn(gate, crate::time::now);
+        if let Some(cpu) = self.cpu.as_mut() { cpu.frame_waits = frame::waits_until(gate, turn); }
+        if turn != frame::Turn::Draw {
             self.open_popup(app);
             self.open_file_dialog(app);
             return false;

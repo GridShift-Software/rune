@@ -62,11 +62,6 @@ impl OverlayCore {
         #[cfg(target_os = "windows")]
         if let Some(cpu) = &self.cpu {
             let active = self.poll_pace_active();
-            // A frame that waits for its tick settles what falls due before it: turning the loop for
-            // that would draw nothing.
-            if active && self.dirty && let Some(tick) = self.taken_until() {
-                return Some(tick);
-            }
             return cpu.first_wake.deadline(rt).filter(|_| active).or_else(|| cpu.poll_pace.deadline_for(rt, active));
         }
         #[cfg(any(
@@ -87,6 +82,11 @@ impl OverlayCore {
         // pointer deadline, but do not spin on an overdue animation timer. Without one (hidden,
         // covered, faded out or unpaced), a timer due sooner than a frame waits a frame.
         let deadline = self.poll_deadline(rt);
+        // A frame that waits for its tick settles the timers that fall due before it: turning the
+        // loop for those would draw nothing. It comes at that tick too when the wake that made the
+        // tick is gone.
+        #[cfg(target_os = "windows")]
+        let deadline = self.cpu.as_ref().and_then(|cpu| cpu.frame_waits).filter(|_| self.presence.drawing()).or(deadline);
         // A frame waiting for room in the swap chain comes when there is (`slot`): its timers
         // would turn the loop at once until then.
         let deadline = deadline.filter(|_| !self.waits_for_slot());

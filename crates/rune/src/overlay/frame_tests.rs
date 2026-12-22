@@ -1,6 +1,6 @@
 use super::{
     Gate, LoopGate, Turn, is_awaiting_frame, is_frameless, polls_only_when_drawing, record_presented,
-    retained_reveal_presents, turn, wants_more,
+    retained_reveal_presents, turn, waits_until, wants_more,
 };
 
 /// A shown overlay present records `frame.first.presented`, stops pre-first-frame totals, and
@@ -73,6 +73,27 @@ fn layer_frame_callback_gates_present_stops_poll_and_releases_on_device_loss() {
     assert!(!is_frameless(true, false, false));
     assert!(polls_only_when_drawing(true, false, true));
     assert!(!polls_only_when_drawing(true, false, false));
+}
+
+#[test]
+fn only_a_frame_that_was_asked_for_and_met_a_tick_waits_for_it() {
+    let now = crate::time::now();
+    let (past, tick) = (Some(now), Some(now + std::time::Duration::from_millis(9)));
+    let asked = Gate {
+        prewarm: false, occluded: false, awaiting_frame: false, dirty: true, idle: true, retry: tick, missed_this_turn: false, held: false,
+    };
+    let cases = [
+        ("asked for before the tick", asked, tick),
+        ("at the tick", Gate { retry: past, ..asked }, None),
+        ("without a tick", Gate { retry: None, ..asked }, None),
+        ("held for a motion", Gate { held: true, ..asked }, None),
+        ("a motion's own", Gate { dirty: false, idle: false, ..asked }, None),
+        ("nobody's", Gate { dirty: false, ..asked }, None),
+        ("after one that missed", Gate { missed_this_turn: true, ..asked }, None),
+    ];
+    for (name, gate, waits) in cases {
+        assert_eq!(waits_until(gate, turn(gate, || now)), waits, "{name}");
+    }
 }
 
 #[test]

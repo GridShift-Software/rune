@@ -172,6 +172,13 @@ pub(in crate::overlay) fn turn(gate: Gate, now: impl Fn() -> Instant) -> Turn {
     Turn::Draw
 }
 
+/// The tick a frame that was asked for waits for, when `turn` held it back for that alone. A frame
+/// held for a motion has a deadline of its own.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub(in crate::overlay) fn waits_until(gate: Gate, turn: Turn) -> Option<Instant> {
+    gate.retry.filter(|_| gate.dirty && !gate.missed_this_turn && turn == Turn::BackedOff)
+}
+
 /// Which backoff event, if any, an unoccluded reading emits given the overlay's prior
 /// `Presence` and whether this loop turn already recorded a missed frame.
 ///
