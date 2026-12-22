@@ -401,9 +401,9 @@ pub(super) fn is_slanted(i: &Instance) -> bool {
     i.uv[2] == 0.0 && i.uv[3] < 0.0
 }
 
-/// Whether a `KIND_RECT` is a plain fill with oval corners (`uv = [0, tall for wide, 0, -2]`).
+/// Whether a `KIND_RECT` has oval corners (`uv = [0, tall for wide, 0, -2]`) and no soft edge.
 pub(super) fn is_oval(i: &Instance) -> bool {
-    i.uv[3] == -2.0 && i.uv[2] == 0.0 && i.uv[1] > 0.0 && i.params[0] <= 0.0 && i.params[2] <= shader_consts::SOFT_MIN
+    i.uv[3] == -2.0 && i.uv[2] == 0.0 && i.uv[1] > 0.0 && i.params[2] <= shader_consts::SOFT_MIN
 }
 
 /// Whether a `KIND_RECT` border has per-side widths.

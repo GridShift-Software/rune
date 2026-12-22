@@ -1,11 +1,12 @@
-//! A box whose corners are quarters of an ellipse (`El::radius_xy`), by the exact area of each
-//! pixel it covers. An ellipse has no simple distance for the ramp `shade::boxes` takes, and the
-//! area has a closed form.
+//! A box whose corners are quarters of an ellipse (`El::radius_xy`), and a border along its edge,
+//! by the exact area of each pixel they cover. An ellipse has no simple distance for the ramp
+//! `shade::boxes` takes, and the area has a closed form.
 
 use super::Painter;
 use super::super::shade::{Clip, is_oval};
 use super::segments::{ceil_i32, centres, floor_i32, row_segments};
 use crate::render::Instance;
+use crate::render::instance::shader_consts::{OPACITY_EPSILON, OPAQUE_HIDE_THRESHOLD};
 
 /// `x0, y0, x1, y1` and the two radii, each at most half its side.
 pub(super) struct Oval {
@@ -50,6 +51,13 @@ impl Oval {
         let all = [x, y, w, h, rx, ry];
         (w > 0.0 && h > 0.0 && r > 0.0 && all.iter().all(|v| v.is_finite()))
             .then(|| Self { edges: [x, y, x + w, y + h], radii: [rx.min(w * 0.5), ry.min(h * 0.5)] })
+    }
+
+    /// The box `by` further in on every side, if any of it is left.
+    fn inset(&self, by: f32) -> Option<Self> {
+        let [x0, y0, x1, y1] = self.edges;
+        let edges = [x0 + by, y0 + by, x1 - by, y1 - by];
+        (edges[2] > edges[0] && edges[3] > edges[1]).then(|| Self { edges, radii: self.radii.map(|r| (r - by).max(0.0)) })
     }
 
     fn row(&self, y: u32) -> Option<Row> {
@@ -112,31 +120,52 @@ impl Oval {
 
 impl Painter<'_, '_> {
     pub(super) fn oval(&mut self, i: &Instance, oval: &Oval, r: [u32; 4], clip: &Clip) {
+        let line = i.params[0].max(0.0);
+        // As in `shade::border_over`: a border that hides the fill has it end half way under
+        // itself, so that none of it shows along the outer edge.
+        let hide = (i.border[3] / i.params[3].clamp(OPACITY_EPSILON, 1.0)).clamp(0.0, 1.0);
+        let under = if hide > OPAQUE_HIDE_THRESHOLD { line * 0.5 } else { 0.0 };
+        // The box the fill ends at and the one the border leaves.
+        let further = (line > 0.0).then(|| [oval.inset(under), oval.inset(line)]);
         let segs = self.segments(r, None, clip);
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             let py = y as f32 + 0.5;
             let row_alpha = seg.row_alpha(clip, py);
             if seg.vis.is_empty() || row_alpha <= 0.0 { continue; }
             let Some(row) = oval.row(y) else { continue };
-            let (touched, inside) = oval.span(&row);
+            let (touched, mut inside) = oval.span(&row);
+            let rows = further.as_ref().map(|boxes| boxes.each_ref().map(|b| b.as_ref().and_then(|b| Some((b, b.row(y)?)))));
+            for (inner, row) in rows.iter().flatten().flatten() {
+                let all = inner.span(row).1;
+                inside = (inside.0.max(all.0), inside.1.min(all.1));
+            }
+            // The colour of pixel `x`, or of those the boxes cover from side to side.
+            let color = |x: Option<u32>| {
+                let cover = |b: &Oval, row: &Row| x.map_or(row.tall, |x| b.cover(row, x));
+                let all = cover(oval, &row);
+                let Some(rows) = &rows else { return i.fill.map(|v| v * all) };
+                let [under, inner] = rows.each_ref().map(|r| r.as_ref().map_or(0.0, |(b, row)| cover(b, row)));
+                let ring = (all - inner).max(0.0);
+                std::array::from_fn(|n| i.border[n] * ring + i.fill[n] * (under * (1.0 - hide * ring)))
+            };
             let within = |v: i32| (v.max(0) as u32).clamp(r[0], r[2]);
             let (ta, tb) = (within(floor_i32(touched.0)), within(ceil_i32(touched.1)));
             let whole = centres(seg.whole, ta, tb);
             let ia = within(ceil_i32(inside.0)).clamp(whole.0, whole.1);
             let ib = within(floor_i32(inside.1)).clamp(ia, whole.1);
-            let c = i.fill.map(|v| v * row.tall * row_alpha);
+            let c = color(None).map(|v| v * row_alpha);
             for (va, vb) in seg.vis.iter() {
                 let (va, vb) = (va.max(ta), vb.min(tb));
                 if vb <= va { continue; }
                 for x in (va..ia.clamp(va, vb)).chain(ib.clamp(va, vb)..vb) {
                     let alpha = if x >= whole.0 && x < whole.1 { row_alpha } else { clip.alpha([x as f32 + 0.5, py]) };
-                    let cover = oval.cover(&row, x) * alpha;
-                    if cover > 0.0 {
+                    let c = if alpha > 0.0 { color(Some(x)).map(|v| v * alpha) } else { [0.0; 4] };
+                    if c != [0.0; 4] {
                         self.stats.shaded_px += 1;
-                        self.put(x, y, i.fill.map(|v| v * cover));
+                        self.put(x, y, c);
                     }
                 }
-                self.put_span(ia.max(va), ib.min(vb), y, c);
+                if c != [0.0; 4] { self.put_span(ia.max(va), ib.min(vb), y, c); }
             }
         }
         self.segs = segs;

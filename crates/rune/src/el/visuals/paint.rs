@@ -59,9 +59,9 @@ impl El {
         /// [`Self::radius`] holds its one to half of the shorter side. The corners of a bar 40 by 6
         /// with `radius_xy(4.0, 4.0)` are 4 wide and 3 tall.
         ///
-        /// The CPU painter draws the fill of a box without a border so, each pixel by the exact area
-        /// covered. On a GPU, and for borders, gradients, shadows and clips, the corners are
-        /// circles of the smaller radius.
+        /// The CPU painter draws the fill and a [`Self::border`] so, each pixel by the exact area
+        /// covered. The border's inner edge is rounded by what is left of both radii. On a GPU, and
+        /// for gradients, shadows and clips, the corners are circles of the smaller radius.
         [el(e)] radius_xy(x: f32, y: f32) => e.vis.set_radius_xy(x, y);
         /// Makes this element's [`Self::border`] or [`Self::border_sides`] take room in layout, as a
         /// CSS border does: its padding and content lay out inside it, each side as wide as it

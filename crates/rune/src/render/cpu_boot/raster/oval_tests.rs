@@ -24,8 +24,15 @@ fn oval(rect: [f32; 4], [x, y]: [f32; 2], fill: [f32; 4]) -> Instance {
     }
 }
 
+/// The box `by` further in, as a rectangle and its radii.
+fn further_in([left, top, w, h]: [f32; 4], [rx, ry]: [f32; 2], by: f32) -> ([f32; 4], [f32; 2]) {
+    let radii = [rx.min(w * 0.5), ry.min(h * 0.5)].map(|r| (r - by).max(0.0));
+    ([left + by, top + by, (w - 2.0 * by).max(0.0), (h - 2.0 * by).max(0.0)], radii)
+}
+
 /// How much of pixel (`x`, `y`) the box covers.
 fn covered([left, top, w, h]: [f32; 4], radii: [f32; 2], x: u32, y: u32) -> f32 {
+    if w <= 0.0 || h <= 0.0 { return 0.0; }
     let [left, top, w, h] = [left, top, w, h].map(f64::from);
     let (rx, ry) = (f64::from(radii[0]).min(w * 0.5), f64::from(radii[1]).min(h * 0.5));
     let x = f64::from(x);
@@ -35,7 +42,8 @@ fn covered([left, top, w, h]: [f32; 4], radii: [f32; 2], x: u32, y: u32) -> f32 
     let sum: f64 = (0..THIN)
         .map(|n| {
             let at = from + (to - from) * (f64::from(n) + 0.5) / f64::from(THIN);
-            let v = ((top + ry - at).max(at - (top + h - ry)) / ry).clamp(0.0, 1.0);
+            let past = (top + ry - at).max(at - (top + h - ry));
+            let v = if past > 0.0 { (past / ry).min(1.0) } else { 0.0 };
             let cut = rx * (1.0 - (1.0 - v * v).sqrt());
             ((left + w - cut).min(x + 1.0) - (left + cut).max(x)).max(0.0)
         })
@@ -97,6 +105,33 @@ fn the_painter_draws_what_each_pixel_is_covered_by() {
     });
 }
 
+/// A border covers what lies between the box and the one inside it, over the fill or over nothing.
+#[test]
+fn a_border_covers_the_area_between_two_oval_boxes() {
+    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
+    let mut case = 0;
+    cases(300, |rect, radii| {
+        case += 1;
+        let line = [1.0, 2.0, 2.5, 7.0][case % 4];
+        for (fill, border) in [(0.0, 0.8), (0.5, 0.25), (0.5, 1.0)] {
+            let i = Instance { fill: [fill; 4], border: [border; 4], params: [line, KIND_RECT, 0.0, 1.0], ..oval(rect, radii, [0.0; 4]) };
+            assert!(is_oval(&i));
+            let scene = Scene::new(std::slice::from_ref(&i), &atlas, &images, SIZE, [0.0; 4]).srgb_blend(true);
+            let mut got = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+            paint(&scene, &mut Target::new(&mut got, SIZE.0, SIZE.1), 1).expect("paints the box");
+            let (inner, left) = further_in(rect, radii, line);
+            // An opaque border hides the fill, which then ends half way under it.
+            let (under, to) = further_in(rect, radii, if border == 1.0 { line * 0.5 } else { 0.0 });
+            for (at, px) in got.chunks(4).enumerate() {
+                let (x, y) = (at as u32 % SIZE.0, at as u32 / SIZE.0);
+                let ring = (covered(rect, radii, x, y) - covered(inner, left, x, y)).max(0.0);
+                let want = blend::q((border * ring + fill * covered(under, to, x, y) * (1.0 - border * ring)) * 255.0);
+                assert!(px[3].abs_diff(want) <= 3, "{rect:?} {radii:?} line {line}, {fill} under {border} at {x}, {y}: {} for {want}", px[3]);
+            }
+        }
+    });
+}
+
 fn bar(_: &(), _: &mut Cx<()>) -> El {
     let bar = |y: f32| el().absolute(10.0, y).size(40.0, 6.0).fill(Color::WHITE);
     el().size(96.0, 64.0)
@@ -104,6 +139,7 @@ fn bar(_: &(), _: &mut Cx<()>) -> El {
         .child(bar(14.0).radius_xy(4.0, 2.0))
         .child(bar(24.0).radius_xy(4.0, 2.0).radius(3.0))
         .child(bar(34.0).radius_xy(0.0, 2.0))
+        .child(bar(44.0).radius_xy(4.0, 3.0).border(1.0, Color::WHITE.alpha(0.5)))
 }
 
 #[test]
@@ -118,5 +154,6 @@ fn an_element_draws_its_oval_corners_in_one_instance() {
         ([2.0; 4], [0.0, 0.5, 0.0, -2.0], true),
         ([3.0; 4], [0.0; 4], false),
         ([0.0; 4], [0.0; 4], false),
+        ([3.0; 4], [0.0, 0.75, 0.0, -2.0], true),
     ]);
 }
