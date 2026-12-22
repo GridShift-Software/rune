@@ -274,6 +274,54 @@ impl PollPace {
     }
 }
 
+/// Whether a poll's next wake may run at once instead of at the display's next tick, for a host
+/// that presents without waiting for the display.
+///
+/// A poll that keeps asking (`Tx::wake_after(Duration::ZERO)`) animates, and gets one frame a
+/// refresh. A poll that met a request from outside and had nothing to show for it yet asks the same
+/// way, and held to the tick its answer came up to a refresh late. Its first wake runs at once, and
+/// only that one: a poll never turns the loop by itself, and no refresh gets two frames from it.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum FirstWake {
+    /// The next wake waits for its tick.
+    #[default]
+    Held,
+    /// A poll's wake fell due, so the frame to come is the poll's own.
+    Own,
+    /// The last frame was asked for from outside and presented nothing.
+    Free,
+}
+
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FirstWakeEvent {
+    /// A poll's wake fell due.
+    Due,
+    /// A frame ran.
+    Ran { presented: bool },
+}
+
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+impl FirstWake {
+    pub(crate) fn step(&mut self, event: FirstWakeEvent) {
+        *self = match (*self, event) {
+            (_, FirstWakeEvent::Due) => Self::Own,
+            (Self::Held | Self::Free, FirstWakeEvent::Ran { presented: false }) => Self::Free,
+            (_, FirstWakeEvent::Ran { .. }) => Self::Held,
+        };
+    }
+
+    /// The deadline of `rt`'s poll and motion wakes when the poll's need not wait for a tick.
+    pub(crate) fn deadline(self, rt: &RuntimeCore) -> Option<Instant> {
+        if self != Self::Free {
+            return None;
+        }
+        let (_, due) = poll_wake_wall_core(rt)?;
+        Some(motion_wake_wall_core(rt).map_or(due, |motion| motion.min(due)))
+    }
+}
+
 fn pace_deadline(polled: Instant, due: Instant, grid: VSyncGrid) -> Instant {
     if due < polled + grid.interval {
         next_tick(polled, grid)

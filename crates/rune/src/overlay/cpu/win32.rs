@@ -23,6 +23,7 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) a11y: Option<crate::a11y::Adapter>,
     pub(in crate::overlay) poll_pace: crate::window::poll_pace::PollPace,
     pub(in crate::overlay) pace_grid: Option<crate::window::poll_pace::VSyncGrid>,
+    pub(in crate::overlay) first_wake: crate::window::poll_pace::FirstWake,
     /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
     /// costs more than the rest of pacing): read again every `REFRESH_TTL`, or once the window
     /// moves, changes scale or hides.
@@ -215,6 +216,7 @@ impl OverlayCore {
         self.cpu = Some(CpuOverlay {
             a11y,
             poll_pace: crate::window::poll_pace::PollPace::default(),
+            first_wake: crate::window::poll_pace::FirstWake::default(),
             pace_grid: None,
             monitor_rate: None,
             engine,
@@ -563,6 +565,9 @@ impl OverlayCore {
                     &msg,
                 );
             }
+        }
+        if let Some(cpu) = self.cpu.as_mut() {
+            cpu.first_wake.step(crate::window::poll_pace::FirstWakeEvent::Ran { presented });
         }
         self.note_overlay_committed(app, false, committed);
         let submitted = crate::time::now();

@@ -312,6 +312,10 @@ impl OverlayCore {
         // the next frame runs once a frame, however often other events turn the loop.
         let deadline = self.poll_deadline(app.rt());
         if deadline.is_some_and(|deadline| deadline <= now) {
+            #[cfg(target_os = "windows")]
+            if let Some(cpu) = self.cpu.as_mut() {
+                cpu.first_wake.step(crate::window::poll_pace::FirstWakeEvent::Due);
+            }
             // Backing off, the frame waits for the retry and would leave the timer due.
             if !self.frameless() && !self.backing_off(now) {
                 // Like the window host, poll once in the upcoming frame, after acquiring

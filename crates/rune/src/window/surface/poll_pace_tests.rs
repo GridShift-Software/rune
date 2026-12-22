@@ -447,3 +447,60 @@ fn linux_wayland_idle_and_stop_leave_no_timer_armed() {
     assert_eq!(finite.rt.state, 5);
     assert_eq!(finite.wake_deadline(), None, "window must go completely idle once poll stops asking");
 }
+
+/// Meets a request with a wake and nothing to show, then animates for four frames.
+fn late_answer(n: &mut u32, _: f64, tx: &mut Tx) -> bool {
+    *n += 1;
+    if *n < 5 {
+        tx.wake_after(Duration::ZERO);
+    }
+    *n > 1
+}
+
+#[test]
+fn an_empty_answer_is_followed_at_once_and_no_refresh_gets_two_frames() {
+    let period = Duration::from_nanos(16_666_667);
+    for phase in (100..16_600).step_by(1_375).map(Duration::from_micros) {
+        let mut host = SteppedHost::new(late_answer);
+        host.rt.state = 0;
+        let grid = VSyncGrid { timebase: host.wall_start, interval: period };
+        let asked = host.wall_start + 3 * period + phase;
+        host.seek_to(asked);
+        let mut first_wake = FirstWake::default();
+        let mut shown = Vec::new();
+        for run in 1.. {
+            host.rt.frame(0.0);
+            let presented = host.rt.state > 1;
+            if presented {
+                shown.push(host.now());
+            }
+            first_wake.step(FirstWakeEvent::Ran { presented });
+            host.sync(Some(grid));
+            let Some(due) = first_wake.deadline(host.rt.core()).or_else(|| host.wake_deadline()) else { break };
+            assert!(run < 5, "a poll that is done asks for no more");
+            first_wake.step(FirstWakeEvent::Due);
+            host.seek_to(due);
+        }
+        assert_eq!(shown.len(), 4);
+        assert!(shown[0] - asked < Duration::from_millis(1), "phase {phase:?}: shown {:?} after it was asked for", shown[0] - asked);
+        let refresh = |at: Instant| at.duration_since(host.wall_start).as_nanos() / period.as_nanos();
+        for pair in shown.windows(2) {
+            assert!(refresh(pair[0]) < refresh(pair[1]), "phase {phase:?}: two frames in one refresh");
+        }
+    }
+}
+
+#[test]
+fn only_a_request_from_outside_frees_the_first_wake() {
+    let mut wake = FirstWake::default();
+    // A poll whose own frames show nothing keeps to the ticks: it would turn the loop otherwise.
+    for _ in 0..3 {
+        wake.step(FirstWakeEvent::Due);
+        wake.step(FirstWakeEvent::Ran { presented: false });
+        assert_eq!(wake, FirstWake::Held);
+    }
+    wake.step(FirstWakeEvent::Ran { presented: false });
+    assert_eq!(wake, FirstWake::Free);
+    wake.step(FirstWakeEvent::Ran { presented: true });
+    assert_eq!(wake, FirstWake::Held, "a refresh that has its frame has no room for another");
+}

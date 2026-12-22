@@ -61,7 +61,8 @@ impl OverlayCore {
     pub(in crate::overlay) fn poll_deadline(&self, rt: &RuntimeCore) -> Option<Instant> {
         #[cfg(target_os = "windows")]
         if let Some(cpu) = &self.cpu {
-            return cpu.poll_pace.deadline_for(rt, self.poll_pace_active());
+            let active = self.poll_pace_active();
+            return cpu.first_wake.deadline(rt).filter(|_| active).or_else(|| cpu.poll_pace.deadline_for(rt, active));
         }
         #[cfg(any(
             target_os = "windows",
