@@ -33,6 +33,8 @@ struct StyleCache {
     /// sizes) as soon as their last `TextSpec` drops, capping per-thread overhead to 128 weak
     /// pointers while avoiding direct-mapped pair collisions (e.g. 14pt regular vs semibold).
     slots: [Option<Weak<StyleBox>>; CACHE_SLOTS],
+    /// Whether this thread's rest sweeps the cache ([`forget_dead_styles`]).
+    swept: bool,
 }
 
 impl Default for StyleCache {
@@ -40,6 +42,7 @@ impl Default for StyleCache {
         Self {
             mru: [const { None }; 2],
             slots: [const { None }; CACHE_SLOTS],
+            swept: false,
         }
     }
 }
@@ -54,6 +57,21 @@ impl StyleCache {
 
 thread_local! {
     static STYLE_CACHE: RefCell<OnHeap<StyleCache>> = const { RefCell::new(OnHeap::new()) };
+}
+
+/// Frees the boxes of the styles that no text has any more. A weak pointer keeps the box it points
+/// to, so a page that was shown once left one behind for each of its styles.
+fn forget_dead_styles() {
+    STYLE_CACHE
+        .try_with(|cell| {
+            if let Ok(mut cache) = cell.try_borrow_mut() {
+                let StyleCache { mru, slots, .. } = cache.get();
+                for slot in mru.iter_mut().chain(slots) {
+                    slot.take_if(|style| style.strong_count() == 0);
+                }
+            }
+        })
+        .ok();
 }
 
 #[inline(always)]
@@ -273,6 +291,9 @@ impl StyleRef {
                         }
                     }
                 }
+                if !std::mem::replace(&mut cache.swept, true) {
+                    crate::register_thread_rest_hook(forget_dead_styles);
+                }
                 let fresh = Rc::new(StyleBox { style });
                 let dst = free_slot.unwrap_or(base);
                 cache.slots[dst] = Some(Rc::downgrade(&fresh));
@@ -307,6 +328,21 @@ mod tests {
         let weak = Rc::downgrade(u.0.as_ref().unwrap());
         drop(u);
         assert!(weak.upgrade().is_none(), "transient style drops when last StyleRef drops");
+    }
+
+    #[test]
+    fn a_rest_frees_the_boxes_of_styles_that_no_text_has() {
+        let shown = TextStyle::new(41.5, 433.0);
+        let kept = StyleRef::from_style(shown);
+        drop([42.5, 43.5, 44.5].map(|size| StyleRef::from_style(TextStyle::new(size, 433.0))));
+        let dead = || STYLE_CACHE.with_borrow_mut(|cache| {
+            let StyleCache { mru, slots, .. } = cache.get();
+            mru.iter().chain(slots.iter()).flatten().filter(|style| style.strong_count() == 0).count()
+        });
+        assert!(dead() >= 3);
+        crate::Runtime::new((), |_, _| crate::el(), (8.0, 8.0), crate::Env::new(true, 1.0)).rest();
+        assert_eq!(dead(), 0);
+        assert!(StyleRef::ptr_eq(&kept, &StyleRef::from_style(shown)), "a style that is shown stays shared");
     }
 
     #[test]
