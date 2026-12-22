@@ -159,14 +159,25 @@ impl OverlayCore {
     /// the view that is left needs. That frame changes no pixel.
     #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     pub(in crate::overlay) fn rest_if_asked(&mut self, app: &mut dyn OverlayApp, event_loop: Option<&winit::event_loop::ActiveEventLoop>) {
-        if !app.rt().take_cold_trim() {
-            return;
-        }
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+        let mut rests = app.rt().take_cold_trim();
         #[cfg(target_os = "windows")]
         if self.has_cpu() {
-            app.rt_mut().release_hidden();
-            self.dirty = true;
-            self.draw_cpu(app, event_loop);
+            if rests {
+                app.rt_mut().release_hidden();
+                self.dirty = true;
+                self.draw_cpu(app, event_loop);
+            }
+            // While something moves, that frame waits for its tick, and the rest for the frame.
+            let held = self.dirty && self.presence.drawing();
+            if let Some(cpu) = &mut self.cpu {
+                rests |= cpu.starts_over;
+                cpu.starts_over = rests && held;
+                rests &= !held;
+            }
+        }
+        if !rests {
+            return;
         }
         self.rest = crate::window::Rest::Idle;
         self.give_back(app, false, crate::time::now());

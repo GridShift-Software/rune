@@ -26,6 +26,8 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) first_wake: crate::window::poll_pace::FirstWake,
     /// When a frame last changed what is on the screen.
     pub(in crate::overlay) shown_at: Option<crate::time::Instant>,
+    /// A rest was asked for and waits for the frame that starts the overlay over.
+    pub(in crate::overlay) starts_over: bool,
     /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
     /// costs more than the rest of pacing): read again every `REFRESH_TTL`, or once the window
     /// moves, changes scale or hides.
@@ -220,6 +222,7 @@ impl OverlayCore {
             poll_pace: crate::window::poll_pace::PollPace::default(),
             first_wake: crate::window::poll_pace::FirstWake::default(),
             shown_at: None,
+            starts_over: false,
             pace_grid: None,
             monitor_rate: None,
             engine,
