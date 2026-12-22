@@ -140,9 +140,29 @@ impl Atlas {
         }
     }
 
-    /// Immediately promotes settled GPU-resident masks and releases `OutlineStore` on idle
-    /// `rest()` when eligible.
+    /// On the CPU painter a record only fills masks, and the page's CPU copy holds every mask it
+    /// filled: with no fill waiting, nothing reads the records again.
+    fn cpu_records_are_spent(&self) -> bool {
+        self.backing == AtlasBacking::Cpu
+            && self.outlines.backing() == crate::outline::OutlineBacking::Cpu
+            && self.outlines.support() == crate::outline::Support::MasksOnly
+            && self.outline_epoch != OutlineEpochState::Pinned
+            && self.outlines.diagram_texels_used() == 0
+            && !self.has_pending_fills()
+            && !self.map.values().any(|r| matches!(r, Residency::Pending(..) | Residency::Filled(..)))
+    }
+
+    /// On idle `rest()`, releases `OutlineStore` when nothing needs its records: after promoting
+    /// settled GPU-resident masks, or once the CPU painter has filled every mask. A glyph wanted
+    /// at a new size or step is extracted again.
     pub(crate) fn rest_outlines(&mut self) {
+        if self.cpu_records_are_spent() {
+            if self.outlines.cpu_heap_bytes() > 0 {
+                self.outlines.release_keeping_backing();
+                self.step_outline_epoch(OutlineEpochEvent::Cleared);
+            }
+            return;
+        }
         let can_release = self.can_release_settled_outlines();
         self.step_outline_epoch(OutlineEpochEvent::Rest { can_release });
     }
