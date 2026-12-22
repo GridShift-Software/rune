@@ -266,6 +266,7 @@ impl CpuPainter {
         self.prev = None;
         self.next = Vec::new();
         self.each = Vec::new();
+        self.spread = Vec::new();
         self.dirty = Vec::new();
         self.dirty_rects.clear();
         self.rect_scratch.release_all();
