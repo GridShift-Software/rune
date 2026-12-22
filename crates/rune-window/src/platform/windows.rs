@@ -27,7 +27,7 @@ static KEYBOARD_LAYOUT_WARMER: Mutex<Option<fn(u32)>> = Mutex::new(None);
 static CLASS_IDENTITY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 /// The most UTF-16 units an identity may hold. A Win32 class name holds at most 256, and the
-/// longest role Rune appends (`.DisplayWatch`, `.PopupShadow`) needs room after it.
+/// longest role Rune appends (`.PopupShadow`) needs room after it.
 pub const MAX_CLASS_IDENTITY_UNITS: usize = 200;
 
 /// Why an identity cannot name Win32 window classes.
@@ -103,8 +103,8 @@ pub fn register_keyboard_layout_warmer(hook: fn(u32)) {
     *KEYBOARD_LAYOUT_WARMER.lock().unwrap_or_else(|e| e.into_inner()) = Some(hook);
 }
 
-/// Pre-warms the keyboard layout translation table for Win32 UI thread `thread_id` off the UI
-/// thread during launch (no-op when no Win32 backend is registered).
+/// Pre-warms the keyboard layout translation table for Win32 UI thread `thread_id` on the calling
+/// thread (no-op when no Win32 backend is registered).
 pub fn warm_keyboard_layout(thread_id: u32) {
     let hook = *KEYBOARD_LAYOUT_WARMER.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(f) = hook {

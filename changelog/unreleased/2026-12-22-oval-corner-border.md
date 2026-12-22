@@ -1,1 +1,1 @@
-- The CPU painter follows the ellipse with the border of a box that has `El::radius_xy`, as the GPU does, where it drew the border as if both radii were the smaller one.
+- The CPU painter follows the ellipse with the border of a box that has `El::radius_xy`, as the GPU does, where it drew the border as if both radii were the smaller one. A filled box of that kind alone in an `El::cutout_circle` keeps its ellipses on the CPU as well.

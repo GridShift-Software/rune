@@ -150,8 +150,8 @@ impl PaintKeep {
     /// coarse power-of-two buckets at or above `128 KiB`) so steady/streaming scenes avoid `RawVec`
     /// 2× doubling and 30 s sawtooth reallocations, large scenes avoid `Malloc Large` VM-region
     /// churn, and post-spike scenes reclaim cleanly; on idle `rest` (`idle_rest = true`), live
-    /// buffers shrink to exact `1.0×` / floor and cleared twins drop to tight `64` / `32` / `0`
-    /// floors.
+    /// buffers shrink to exact `1.0×` and cleared twins to nothing, each with the room of
+    /// [`few_at_rest`].
     #[cfg(test)]
     pub(in crate::runtime) fn rest(
         &mut self,
