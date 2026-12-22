@@ -638,7 +638,7 @@ fn item_gpu_mask_encodes_bit_identically_to_synchronous_reconstruct_gpu_mask() {
     ] {
         // Render at four quarter-pixel x phases so multiple subpixel keys share outlines in
         // `GpuMaskScratch` while matching the independent full-capacity synchronous path.
-        let ts = promoted_gpu_text_system_at_phases(
+        let mut ts = promoted_gpu_text_system_at_phases(
             smoothing,
             "Bit-exact Windfoil cache 0123456789!",
             size,
@@ -715,7 +715,7 @@ fn item_gpu_mask_encodes_bit_identically_to_synchronous_reconstruct_gpu_mask() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn snapshot_encode_stops_reconstructing_gpu_masks_once_budget_is_reached() {
-    let ts = promoted_gpu_text_system(
+    let mut ts = promoted_gpu_text_system(
         FontSmoothing::WindfoilChromium,
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789",
         15.0,
@@ -760,7 +760,7 @@ fn snapshot_encode_stops_reconstructing_gpu_masks_once_budget_is_reached() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn mask_snapshot_defers_gpu_mask_reconstruction_off_ui_thread() {
-    let ts = promoted_gpu_text_system(
+    let mut ts = promoted_gpu_text_system(
         FontSmoothing::WindfoilChromium,
         "Deferred off-thread snapshot 456",
         15.0,
