@@ -49,8 +49,10 @@ fn a_folded_page_is_saved_with_all_its_masks() {
     slots(&mut text);
     let flat = text.mask_snapshot(7).encode();
     text.atlas.fold();
-    assert!(text.atlas.page_data(0).is_none_or(<[u8]>::is_empty), "the page is folded");
+    let folded = |text: &TextSystem| text.atlas.page_data(0).is_none_or(<[u8]>::is_empty);
+    assert!(folded(&text));
     assert_eq!(text.mask_snapshot(7).encode(), flat);
+    assert!(folded(&text), "no rest may follow the write");
 }
 
 /// The texels come from the cache, not from a second drawing: a cache whose bytes are changed

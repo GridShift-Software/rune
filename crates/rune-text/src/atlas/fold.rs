@@ -30,13 +30,15 @@ impl Atlas {
         self.sync_gauge();
     }
 
-    /// Takes back what [`Self::fold`] did.
+    /// Takes back what [`Self::fold`] did. Whether there was anything to take back.
     #[doc(hidden)]
     #[inline]
-    pub fn unfold(&mut self) {
-        if let Some(folded) = self.folded.take() {
-            self.unfold_cold(&folded);
+    pub fn unfold(&mut self) -> bool {
+        let folded = self.folded.take();
+        if let Some(folded) = &folded {
+            self.unfold_cold(folded);
         }
+        folded.is_some()
     }
 
     #[cold]
