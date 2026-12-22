@@ -326,7 +326,8 @@ impl Drawings {
 
     /// The drawing of `icon`, read now or before. `None` for one that needs its body again for each
     /// mask, a clip's or a moving picture's, for one too long to keep, and for one without a box.
-    pub(crate) fn of(&mut self, key: IconCacheKey, icon: IconData<'_>) -> Option<&Drawing> {
+    /// One too heavy to keep lies in `once`, for the mask it was read for.
+    pub(crate) fn of<'a>(&'a mut self, key: IconCacheKey, icon: IconData<'_>, once: &'a mut Option<Drawing>) -> Option<&'a Drawing> {
         if !self.kept.contains_key(&key) {
             if icon.body.len() > 32 * 1024 || ["clipPath", "<animate", "<set"].iter().any(|word| icon.body.contains(word)) {
                 return None;
@@ -334,7 +335,7 @@ impl Drawings {
             let drawing = Drawing::read(icon.body, icon.view_box()?);
             let weight = drawing.weight();
             if weight > Self::MOST_BYTES {
-                return None;
+                return Some(once.insert(drawing));
             }
             if self.kept.len() == Self::MOST || self.lease.bytes() + weight > Self::MOST_BYTES {
                 self.clear();

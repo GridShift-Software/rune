@@ -521,7 +521,8 @@ impl TextSystem {
                 // comes to rest on a whole pixel was read on its way.
                 let moves = key.part != 0 || short != 0;
                 match hit.unwrap_or_else(|| {
-                    let kept = if moves { self.drawings.of(icon_key, data) } else { self.drawings.have(icon_key) };
+                    let mut once = None;
+                    let kept = if moves { self.drawings.of(icon_key, data, &mut once) } else { self.drawings.have(icon_key) };
                     rasterize_icon(data, kept, (px, size), part, facing, stroke_scale, &mut self.atlas)
                 }) {
                     Rasterized::Placed(g) => {

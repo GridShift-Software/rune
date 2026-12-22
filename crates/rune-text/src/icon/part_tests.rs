@@ -131,7 +131,7 @@ fn a_kept_drawing_covers_what_its_markup_does() {
                 let (read, px) = covered(icon, size, part);
                 let [left, top] = part.px();
                 let place = Canvas { px, size, inset: Point::new(left, top), origin: Point::new(0.0, 0.0) };
-                let kept = drawings.of(key, data).expect("an icon of its own shapes").cover("", place, 1.0);
+                let kept = drawings.of(key, data, &mut None).expect("an icon of its own shapes").cover("", place, 1.0);
                 assert!(read.iter().any(|&c| c != 0) && kept == read, "{} at {size} px, part {x}/8, {y}/8", icon.name);
             }
         }
@@ -144,7 +144,9 @@ fn drawings_are_bound_in_number_and_in_bytes() {
     let kept = |drawings: &mut drawing::Drawings, key: u64, lines: usize| {
         let body = format!(r#"<path d="M1 1{}"/>"#, "h1".repeat(lines)).leak();
         let icon = Icon { name: "part-bound", view: 24.0, body };
-        drawings.of(IconCacheKey::Dynamic(key), dynamic::IconData::from_icon(&icon)).is_some()
+        let mut once = None;
+        drawings.of(IconCacheKey::Dynamic(key), dynamic::IconData::from_icon(&icon), &mut once).expect("a drawing");
+        once.is_none()
     };
     let (most, most_bytes) = (drawing::Drawings::MOST, drawing::Drawings::MOST_BYTES);
     for lines in [3, 1500] {
@@ -168,7 +170,7 @@ fn an_icon_that_needs_its_markup_again_is_not_kept() {
         r#"<circle cx="12" cy="12" r="4"><animate attributeName="r" values="4;8" dur="1s"/></circle>"#,
     ] {
         let icon = Icon { name: "part-again", view: 24.0, body };
-        assert!(drawings.of(IconCacheKey::Dynamic(1), dynamic::IconData::from_icon(&icon)).is_none());
+        assert!(drawings.of(IconCacheKey::Dynamic(1), dynamic::IconData::from_icon(&icon), &mut None).is_none());
     }
     assert_eq!(drawings.len(), 0);
 }
