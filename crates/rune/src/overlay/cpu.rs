@@ -157,6 +157,32 @@ pub(crate) const fn classify_needs_gpu(reason: NeedsGpu, has_presented: bool) ->
     }
 }
 
+/// What a CPU overlay does for a rest that was asked for (`Tx::request_cold_trim`).
+#[cfg(any(target_os = "windows", test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AskedRest {
+    /// The rest waits for a frame that waits for its tick: only that shows how much of the view is left.
+    WaitsForFrame,
+    /// Most of the view is gone, and tables and caches still have room for all of it: they go, and one
+    /// frame makes what is left anew.
+    StartsOver,
+    /// It gives back what the frame on screen does not need.
+    GivesBack,
+}
+
+/// The next step of a rest that was asked for. `most` is the most instances a frame had since the
+/// overlay last started over, `painted` those of the last one.
+#[cfg(any(target_os = "windows", test))]
+pub(crate) const fn asked_rest(frame_waits: bool, most: usize, painted: usize) -> AskedRest {
+    if frame_waits {
+        AskedRest::WaitsForFrame
+    } else if most > painted * 2 {
+        AskedRest::StartsOver
+    } else {
+        AskedRest::GivesBack
+    }
+}
+
 /// Formats `OverlayHandle::surface_description()` for a Windows CPU layered overlay.
 #[cfg(any(target_os = "windows", test))]
 pub(crate) fn format_surface_description(degraded: Option<NeedsGpu>) -> String {

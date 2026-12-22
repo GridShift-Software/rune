@@ -145,6 +145,22 @@ fn selection_policy_covers_platforms_compositor_and_one_shot_failure() {
 }
 
 #[test]
+fn an_asked_rest_waits_for_a_held_frame_and_starts_over_once_most_of_the_view_is_gone() {
+    let cases = [
+        ("less than half is left", (false, 100, 49), AskedRest::StartsOver),
+        ("all of it is gone", (false, 1, 0), AskedRest::StartsOver),
+        ("half is left", (false, 100, 50), AskedRest::GivesBack),
+        ("as before", (false, 40, 40), AskedRest::GivesBack),
+        ("nothing was drawn yet", (false, 0, 0), AskedRest::GivesBack),
+        ("a frame waits, and may show less", (true, 40, 40), AskedRest::WaitsForFrame),
+        ("a frame waits for a view that went", (true, 100, 10), AskedRest::WaitsForFrame),
+    ];
+    for (name, (frame_waits, most, painted), next) in cases {
+        assert_eq!(asked_rest(frame_waits, most, painted), next, "{name}");
+    }
+}
+
+#[test]
 fn overlay_spec_renderer_defaults_to_gpu_and_builder_sets_cpu() {
     let default_cfg: OverlaySpec<()> = OverlaySpec::new("hud", (200.0, 80.0), |_: &(), _| el());
     assert_eq!(default_cfg.renderer, RendererKind::Gpu);
