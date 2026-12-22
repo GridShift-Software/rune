@@ -443,7 +443,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         let shown = self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects);
         self.own_scene = own_scene && shown.is_ok();
         // The lists stay for the next frame of a motion, and after a frame that was presented until
-        // the rest which follows it. No rest follows any other.
+        // the rest it brings about. Any other frame brings about none.
         if frame.again || matches!(shown, Ok(true)) {
             self.scene = frame;
         }

@@ -469,7 +469,9 @@ pub(super) fn needs_turn_cleanup(
 
 /// Whether a `Windows::cleanup` is left out: the first since a turn `ended`, with nothing `asked`
 /// for (see [`needs_turn_cleanup`]). That end settled the session lock, the parked GPUs and the
-/// watches. A loop that exits, a quit under way and retired GPUs have each cleanup run.
+/// display, network and clock watches, and the power and clipboard watches change only with the
+/// windows and overlays, whose changes ask for one. A loop that exits, a quit under way and retired
+/// GPUs have each cleanup run.
 pub(super) fn skips_cleanup(
     ended: bool,
     exiting: bool,
