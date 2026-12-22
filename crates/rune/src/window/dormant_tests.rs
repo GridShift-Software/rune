@@ -145,7 +145,7 @@ fn every_app_hook_is_accounted_for() {
         "on_frame_drawn",
     ];
     const GIVEN_TO_THE_LOOP: &[&str] = &["on_display_close", "on_displays"];
-    const OTHER_PLATFORMS: &[&str] = &["on_gpu_fallback", "on_remote_notification_token", "on_remote_notification"];
+    const OTHER_PLATFORMS: &[&str] = &["on_gpu_fallback", "on_remote_notification_token", "on_remote_notification", "on_demand_fonts"];
     let app = include_str!("../app.rs");
     let fields = app.split("pub struct App<S: 'static> {").nth(1).unwrap().split("\n}").next().unwrap();
     let run = include_str!("../app/run.rs");

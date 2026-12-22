@@ -12,7 +12,9 @@ fn view(page: &Page, _: &mut Cx<Page>) -> El {
         .size(100.0, 40.0)
         .live_opacity(&page.opacity)
         .fade_each(true)
+        // Two of them: a layer around one paint alone is folded into it.
         .child(el().key("still").absolute(0.0, 0.0).size(10.0, 10.0).fill(Color::WHITE))
+        .child(el().key("beside").absolute(12.0, 0.0).size(14.0, 10.0).fill(Color::WHITE))
         .child(if page.raised { part.raise() } else { part })
 }
 

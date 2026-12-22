@@ -516,7 +516,8 @@ fn starting_over_after_a_large_view_keeps_the_picture_and_what_the_small_view_ne
     let (mut engine, mut rt) = start(300);
     rt.state = 1;
     rt.invalidate();
-    rt.frame(0.0);
+    // The lines that go fade out first.
+    for _ in 0..3 { rt.frame(2.0); }
     paint(&mut engine, &mut rt);
     assert_eq!(engine.presenter().seam().last_pixels, small);
     assert!(rt.instances.capacity() > fresh.instances.capacity());

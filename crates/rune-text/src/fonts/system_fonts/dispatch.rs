@@ -825,7 +825,8 @@ mod tests {
     #[test]
     fn a_character_of_a_mono_span_loads_the_mono_list() {
         const INTER: &[u8] = include_bytes!("../../../../rune/assets/Inter-Regular.ttf");
-        let narrow = super::super::tests::make_test_font("Narrow Mono", &['a', ' '], false).leak();
+        let ascii: Vec<char> = (' '..='~').collect();
+        let narrow = super::super::tests::make_test_font("Narrow Mono", &ascii, false).leak();
         let mut ts = TextSystem::new_local(&[INTER, narrow], ("Inter", "Narrow Mono, Segoe UI"));
         assert_eq!(ts.slots_deferred, [false, true]);
         let style = rune_core::tok::TextStyle::new(14.0, 400.0);
