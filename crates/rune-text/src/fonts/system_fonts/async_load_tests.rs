@@ -633,6 +633,30 @@ fn aborted_work_items_emit_empty_completions_and_clear_pending_slots() {
 }
 
 #[test]
+fn waiting_for_fallbacks_ends_with_the_last_one_asked_for_or_the_time() {
+    let _worker = WORKER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut ts = TextSystem::new_local(&[], ("Inter", "ui-monospace"));
+    ts.set_async_fallback_waker(Some(Arc::new(|| {})));
+    let long = Duration::from_secs(20);
+    assert!(!ts.wait_async_fallbacks(long), "nothing was asked for");
+
+    let load = &mut ts.fallbacks.async_load;
+    assert!(load.enqueue(super::FallbackJob::Math) && load.enqueue(super::FallbackJob::SystemMono));
+    assert!(ts.wait_async_fallbacks(long));
+    assert_eq!(ts.fallbacks.async_load.drain_ready().len(), 2, "it waited for both");
+    assert!(!ts.wait_async_fallbacks(long), "nothing was asked for since");
+
+    // One that never comes holds a single frame, and only for as long as the frame allows.
+    ts.fallbacks.async_load.outstanding = 1;
+    ts.fallbacks.async_load.asked = true;
+    let began = rune_core::time::now();
+    assert!(!ts.wait_async_fallbacks(Duration::from_millis(20)));
+    assert!(began.elapsed() >= Duration::from_millis(20));
+    assert!(!ts.wait_async_fallbacks(long));
+    assert!(began.elapsed() < long);
+}
+
+#[test]
 fn follow_async_fallbacks_with_system_fonts_disabled_clears_pending_without_registering() {
     let mut ts = TextSystem::with_config(crate::FontConfig::new().system_fonts(false));
     assert!(!ts.system_fonts_allowed());

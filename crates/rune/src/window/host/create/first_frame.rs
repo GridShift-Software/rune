@@ -4,6 +4,19 @@
 use super::*;
 
 impl Host {
+    /// Has the first shown frame of a window wait for the fonts its letters need, so that the window
+    /// does not come up with places empty that the next frame fills. Returns whether the frame
+    /// animates.
+    pub(in crate::window) fn first_letters(&mut self, hidden: bool, mut animating: bool) -> bool {
+        let first = cfg!(target_os = "windows")
+            && !hidden
+            && self.win.as_ref().is_some_and(|l| !l.first_frame.ready());
+        while first && self.app.rt_mut().text.wait_async_fallbacks(crate::frame::LETTERS_WAIT) {
+            animating = self.app.frame(0.0);
+        }
+        animating
+    }
+
     #[cfg_attr(not(any(target_os = "macos", target_os = "windows", target_os = "linux")), allow(unused_variables))]
     pub(in crate::window) fn first_frame_after_create(&mut self, event_loop: &ActiveEventLoop, visible: bool, launcher: bool) {
         if let Some(w) = self.win.as_mut() {

@@ -12,9 +12,10 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 #[cfg(not(target_arch = "wasm32"))]
 use std::sync::Weak;
+use std::time::Duration;
 
 use crate::fonts::blob::FontBlob as Blob;
 use crate::fonts::collection::FamilyId;
@@ -232,20 +233,35 @@ const _: () = assert!(std::mem::size_of::<FallbackResult>() <= 56);
 struct Inbox {
     ready: AtomicBool,
     results: Mutex<Vec<FallbackResult>>,
+    came: Condvar,
 }
 
 impl Inbox {
     fn new() -> Self {
-        Self { ready: AtomicBool::new(false), results: Mutex::new(Vec::new()) }
+        Self { ready: AtomicBool::new(false), results: Mutex::new(Vec::new()), came: Condvar::new() }
     }
 
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     fn push(&self, result: FallbackResult) {
-        self.results
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(result);
+        let mut results = self.results.lock().unwrap_or_else(|e| e.into_inner());
+        results.push(result);
         self.ready.store(true, Ordering::Release);
+        drop(results);
+        self.came.notify_all();
+    }
+
+    /// Waits until `count` results lie here, at most `limit`. Whether any do.
+    fn wait(&self, count: usize, limit: Duration) -> bool {
+        let until = rune_core::time::now() + limit;
+        let mut results = self.results.lock().unwrap_or_else(|e| e.into_inner());
+        while results.len() < count {
+            let left = until.saturating_duration_since(rune_core::time::now());
+            if left.is_zero() {
+                break;
+            }
+            results = self.came.wait_timeout(results, left).unwrap_or_else(|e| e.into_inner()).0;
+        }
+        !results.is_empty()
     }
 
     fn drain(&self) -> Vec<FallbackResult> {
@@ -266,6 +282,10 @@ impl Inbox {
 pub(super) struct AsyncFallbacks {
     waker: Option<AsyncWaker>,
     inbox: Option<Arc<Inbox>>,
+    /// Loads asked for whose results have not been drained.
+    outstanding: usize,
+    /// Whether one of them was asked for since the last [`Self::wait`].
+    asked: bool,
     /// One load state per [`FallbackSlot`], in its order.
     slots: [SlotLoadState; FallbackSlot::COUNT],
     /// Bit `i` is set while an async `FallbackJob::Script` for `SCRIPT_FONTS[i]` is in flight.
@@ -298,8 +318,17 @@ impl AsyncFallbacks {
         self.inbox.as_ref().is_some_and(|inbox| inbox.is_ready())
     }
 
-    pub(super) fn drain_ready(&self) -> Vec<FallbackResult> {
-        self.inbox.as_ref().map_or_else(Vec::new, |inbox| inbox.drain())
+    pub(super) fn drain_ready(&mut self) -> Vec<FallbackResult> {
+        let results = self.inbox.as_ref().map_or_else(Vec::new, |inbox| inbox.drain());
+        self.outstanding = self.outstanding.saturating_sub(results.len());
+        results
+    }
+
+    /// Waits for every load asked for, at most `limit`, if one was asked for since the last wait.
+    /// Whether there are results to drain.
+    fn wait(&mut self, limit: Duration) -> bool {
+        std::mem::take(&mut self.asked)
+            && self.inbox.as_ref().is_some_and(|inbox| inbox.wait(self.outstanding, limit))
     }
 
     /// Whether `slot`'s fonts are being loaded right now.
@@ -404,7 +433,10 @@ impl AsyncFallbacks {
         if !system_fonts_enabled() { return false; }
         let Some(waker) = self.waker.clone() else { return false; };
         let inbox = Arc::downgrade(self.inbox.get_or_insert_with(|| Arc::new(Inbox::new())));
-        dispatch_job(WorkItem { job, inbox, waker })
+        let sent = dispatch_job(WorkItem { job, inbox, waker });
+        self.outstanding += usize::from(sent);
+        self.asked |= sent;
+        sent
     }
 
     #[cfg(test)]
@@ -640,6 +672,14 @@ impl TextSystem {
     #[doc(hidden)]
     pub fn async_fallbacks_ready(&self) -> bool {
         self.fallbacks.async_load.is_ready()
+    }
+
+    /// Waits for the fallback fonts asked for since the last wait, at most `limit`, so that a
+    /// frame can show letters where it would show boxes until the next one. Whether some lie ready
+    /// for the next frame to register.
+    #[doc(hidden)]
+    pub fn wait_async_fallbacks(&mut self, limit: Duration) -> bool {
+        self.fallbacks.async_load.wait(limit)
     }
 
     /// Registers any background-loaded system fallback fonts that have arrived since the last

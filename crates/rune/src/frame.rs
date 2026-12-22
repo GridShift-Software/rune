@@ -19,3 +19,7 @@ pub(crate) mod present_worker;
 pub(crate) mod profile;
 pub(crate) mod stage;
 pub(crate) mod surface_stats;
+
+/// How long a window's first frame waits at most for the fonts of its letters.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub(crate) const LETTERS_WAIT: std::time::Duration = std::time::Duration::from_millis(200);

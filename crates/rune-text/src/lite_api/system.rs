@@ -300,6 +300,7 @@ impl TextSystem {
     pub fn async_fallbacks_enabled(&self) -> bool { false }
     pub fn async_fallbacks_ready(&self) -> bool { false }
     pub fn follow_async_fallbacks(&mut self) -> bool { false }
+    pub fn wait_async_fallbacks(&mut self, _limit: std::time::Duration) -> bool { false }
 
     pub fn with_measurer(mut self, measurer: Rc<dyn TextMeasurer>) -> Self { self.measurer = Some(measurer); self }
     pub fn set_measurer(&mut self, measurer: Option<Rc<dyn TextMeasurer>>) { self.measurer = measurer; }

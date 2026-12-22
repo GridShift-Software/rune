@@ -284,6 +284,7 @@ impl<B: CpuFrameBackend> FrameHost for CpuFrame<'_, B> {
             self.state.frame_decision = FrameDecision::Full;
             self.backend.advance_runtime(self.host, &self.state, now)
         };
+        let animating = self.host.first_letters(self.state.hidden, animating);
         // `RUNE_LOOP_CHECK=1`: consume any loop-check prediction so `check_clock` / `check_t`
         // never leak across frames after `loop_step` yields to `advance_runtime`.
         let _ = self.host.app.rt_mut().loop_checked();

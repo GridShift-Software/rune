@@ -722,6 +722,7 @@ impl FrameHost for WindowFrame<'_> {
                 .app
                 .clock_advance(&mut self.host.clock, frame_time, compositing)
         };
+        let animating = self.host.first_letters(self.state.hidden, animating);
         // `RUNE_LOOP_CHECK=1`: how the loop-only step this frame stood in for compares with it.
         self.state.profile.take_loop_check(self.host.app.rt_mut());
         let _ = self.host.app.rt_mut().take_urgent_frame();
