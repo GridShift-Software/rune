@@ -2,7 +2,8 @@
 //! top-level window whether the session may end (`WM_QUERYENDSESSION`), then tells each
 //! whether it does (`WM_ENDSESSION`); a message-only window hears neither, and the app's own
 //! windows come and go. Restart Manager's requests to close the app (`ENDSESSION_CLOSEAPP`, an
-//! installer or an update) arrive the same way.
+//! installer or an update) arrive the same way. The broadcasts about displays do too, which it
+//! passes on (`window/displays/win32.rs`).
 //!
 //! Neither message waits in the queue: Windows sends it and waits for the answer, and once every
 //! window answered `WM_ENDSESSION` it may end the process at any moment. So the window starts
@@ -45,24 +46,31 @@ thread_local! {
 
 pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
     DELIVER.with(|d| *d.borrow_mut() = Some(Box::new(deliver)));
-    if !WINDOW.get().is_null() {
-        return;
+    if window().is_null() {
+        eprintln!("rune: could not create the session window; a logoff won't run App::on_quit");
     }
+}
+
+/// This thread's hidden window, made by the first who asks. Null when Windows makes none.
+pub(crate) fn window() -> HWND {
+    if WINDOW.get().is_null() {
+        WINDOW.set(create());
+    }
+    WINDOW.get()
+}
+
+fn create() -> HWND {
     let class = winit::platform::windows::class_name_wide("RuneSession", "Session");
     // SAFETY: the class name is NUL-terminated and outlives both calls; the window lives as
     // long as the process, on this (the UI) thread, and keeps no pointer to Rust state.
-    let window = unsafe {
+    unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
         let wc = WNDCLASSW { style: CS_IME, lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
         // Never shown, and a tool window, so nothing lists it: not the taskbar, Alt+Tab or a
         // relaunch looking for the app's front window. A popup has no caption for Windows to theme.
         CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null())
-    };
-    if window.is_null() {
-        eprintln!("rune: could not create the session window; a logoff won't run App::on_quit");
     }
-    WINDOW.set(window);
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -80,8 +88,11 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
             super::send(Event::Cancel);
             0
         }
-        // SAFETY: the parameters are the ones Windows passed.
-        SessionMessage::Other => unsafe { DefWindowProcW(hwnd, message, w, l) },
+        SessionMessage::Other => {
+            crate::window::displays::heard(message, w, l);
+            // SAFETY: the parameters are the ones Windows passed.
+            unsafe { DefWindowProcW(hwnd, message, w, l) }
+        }
     }
 }
 

@@ -27,6 +27,8 @@ mod watch;
 pub use watch::DisplayEvent;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) use watch::DisplayWatch;
+#[cfg(target_os = "windows")]
+pub(crate) use watch::heard;
 
 thread_local! {
     /// The native windows made on this thread, to read monitors from.

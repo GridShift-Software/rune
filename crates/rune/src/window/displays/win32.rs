@@ -1,82 +1,40 @@
-//! Hidden top-level window that receives Windows display-change broadcasts
-//! (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`, `WM_SETTINGCHANGE`) even when the app has no open
-//! visible window.
+//! Hears Windows' display-change broadcasts (`WM_DISPLAYCHANGE`, `WM_DPICHANGED`,
+//! `WM_SETTINGCHANGE`) even when the app has no open visible window. The hidden top-level window
+//! that hears a logoff (`quit/win32.rs`) gets them as well, and passes them on.
 
-#![allow(unsafe_code)]
-
+use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use rune_win32::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
+use rune_win32::Win32::Foundation::{LPARAM, WPARAM};
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    CS_IME, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
-    RegisterClassW, SPI_SETWORKAREA, SetWindowLongPtrW, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
+    SPI_SETWORKAREA, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_SETTINGCHANGE,
 };
 
 use crate::runtime::Waker;
 
-static CLASS_NAME: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
-
-struct WatcherState {
+struct Watcher {
     queued: Arc<AtomicBool>,
     wake: Waker,
 }
 
-/// Top-level hidden tool window listening for display arrival, removal, geometry, and DPI
-/// broadcasts on the UI thread.
+thread_local! {
+    static WATCHER: RefCell<Option<Watcher>> = const { RefCell::new(None) };
+}
+
+/// The UI thread's watch for display arrival, removal, geometry, and DPI broadcasts.
 pub(super) struct Win32DisplayWatch {
-    hwnd: HWND,
-    state: *mut WatcherState,
     queued: Arc<AtomicBool>,
 }
 
 impl Win32DisplayWatch {
     pub(super) fn new(wake: Waker) -> Option<Self> {
-        let class = CLASS_NAME.get_or_init(|| winit::platform::windows::class_name_wide("RuneDisplayWatch", "DisplayWatch"));
-        // SAFETY: `class` is a NUL-terminated `static`, so it outlives both calls; the window stays hidden
-        // on the UI thread and is destroyed in `Drop` before `state` is freed.
-        let hwnd = unsafe {
-            let instance = GetModuleHandleW(std::ptr::null());
-            let wc = WNDCLASSW {
-                style: CS_IME,
-                lpfnWndProc: Some(procedure),
-                hInstance: instance,
-                lpszClassName: class.as_ptr(),
-                ..std::mem::zeroed()
-            };
-            RegisterClassW(&wc);
-            CreateWindowExW(
-                WS_EX_TOOLWINDOW,
-                class.as_ptr(),
-                std::ptr::null(),
-                // A top-level window with no caption for Windows to theme.
-                WS_POPUP,
-                0,
-                0,
-                0,
-                0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                instance,
-                std::ptr::null(),
-            )
-        };
-        if hwnd.is_null() {
+        if crate::quit::hidden_window().is_null() {
             return None;
         }
         let queued = Arc::new(AtomicBool::new(false));
-        let state = Box::into_raw(Box::new(WatcherState {
-            queued: queued.clone(),
-            wake,
-        }));
-        // SAFETY: `hwnd` is a live window owned by this thread and `state` remains valid
-        // until `Drop` clears `GWLP_USERDATA` and destroys `hwnd`.
-        unsafe {
-            SetWindowLongPtrW(hwnd, GWLP_USERDATA, state as isize);
-        }
-        Some(Self { hwnd, state, queued })
+        WATCHER.set(Some(Watcher { queued: queued.clone(), wake }));
+        Some(Self { queued })
     }
 
     /// Clears the coalescing flag before reading the refreshed display list so any change
@@ -86,20 +44,20 @@ impl Win32DisplayWatch {
     }
 
     #[cfg(test)]
-    pub(super) fn hwnd(&self) -> HWND {
-        self.hwnd
+    pub(super) fn hwnd(&self) -> rune_win32::Win32::Foundation::HWND {
+        crate::quit::hidden_window()
     }
 }
 
 impl Drop for Win32DisplayWatch {
     fn drop(&mut self) {
-        // SAFETY: clearing `GWLP_USERDATA` before `DestroyWindow` ensures `procedure` never
-        // dereferences `self.state` during teardown; `self.state` came from `Box::into_raw`.
-        unsafe {
-            SetWindowLongPtrW(self.hwnd, GWLP_USERDATA, 0);
-            DestroyWindow(self.hwnd);
-            drop(Box::from_raw(self.state));
-        }
+        // The thread may be on its way out, with its locals gone. A watch that took this one's place
+        // stays.
+        WATCHER
+            .try_with(|watcher| {
+                watcher.borrow_mut().take_if(|watcher| Arc::ptr_eq(&watcher.queued, &self.queued));
+            })
+            .ok();
     }
 }
 
@@ -107,29 +65,19 @@ fn should_notify_setting_change(wparam: WPARAM, lparam: LPARAM) -> bool {
     wparam == SPI_SETWORKAREA as WPARAM || (wparam == 0 && lparam == 0)
 }
 
-unsafe extern "system" fn procedure(
-    hwnd: HWND,
-    message: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let notify = match message {
+/// Wakes the loop if a message of the hidden window says that the displays changed.
+pub(crate) fn heard(message: u32, wparam: WPARAM, lparam: LPARAM) {
+    let changed = match message {
         WM_DISPLAYCHANGE | WM_DPICHANGED => true,
         WM_SETTINGCHANGE => should_notify_setting_change(wparam, lparam),
         _ => false,
     };
-    if notify {
-        // SAFETY: `GWLP_USERDATA` is either 0 or the live `*mut WatcherState` installed by
-        // `Win32DisplayWatch::new` on this thread.
-        let ptr = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) } as *const WatcherState;
-        if !ptr.is_null() {
-            // SAFETY: non-null `GWLP_USERDATA` points to the live `WatcherState` installed on this window.
-            let state = unsafe { &*ptr };
-            if !state.queued.swap(true, Ordering::AcqRel) {
-                (state.wake)();
-            }
-        }
+    if !changed {
+        return;
     }
-    // SAFETY: parameters are forwarded unmodified to Windows' default window procedure.
-    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+    WATCHER.with_borrow(|watcher| {
+        if let Some(watcher) = watcher && !watcher.queued.swap(true, Ordering::AcqRel) {
+            (watcher.wake)();
+        }
+    });
 }

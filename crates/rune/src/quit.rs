@@ -34,6 +34,8 @@ pub(crate) mod request;
 pub(crate) use request::QuitConsentTx;
 #[cfg(target_os = "windows")]
 mod win32;
+#[cfg(target_os = "windows")]
+pub(crate) use win32::window as hidden_window;
 /// Windows session-end message classification (`WM_QUERYENDSESSION`, `WM_ENDSESSION`).
 #[cfg(any(test, target_os = "windows"))]
 pub(crate) mod win32_session;

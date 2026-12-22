@@ -10,6 +10,8 @@ mod macos;
 #[cfg(target_os = "windows")]
 #[path = "win32.rs"]
 mod win32;
+#[cfg(target_os = "windows")]
+pub(crate) use win32::heard;
 
 /// A change in the connected displays reported to [`App::on_displays`](crate::App::on_displays).
 ///
