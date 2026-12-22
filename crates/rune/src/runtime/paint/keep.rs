@@ -272,6 +272,9 @@ pub(in crate::runtime) struct PaintKeep {
     why: [usize; 6],
     /// The next paint paints everything (the raster check's fresh paint).
     pub(in crate::runtime) off_once: bool,
+    /// The places of the text painted last were given up since (`forget_placed_text`): no step of a
+    /// loop may draw from them before the next paint.
+    pub(in crate::runtime) text_given_up: bool,
     /// Same-frame retained fallback retry pass: preserves `k.on` and `scan_flags` for clean
     /// subtrees outside the retried scrollport without triggering `second`-paint invalidation.
     pub(super) in_retry: bool,
@@ -375,6 +378,7 @@ impl RuntimeCore {
         });
         let prev_key = k.key;
         let was_off_once = std::mem::take(&mut k.off_once);
+        k.text_given_up = false;
         k.on = key.is_some() && key == prev_key && !second && retry_stamp_ok && !was_off_once && prev_hits_ok;
         (k.key, k.vp) = (key, vp);
         let n = self.tree.nodes.len();

@@ -173,7 +173,7 @@ impl RuntimeCore {
         patched.clear();
         // A step draws the last frame's glyphs and images where they lay. A trim has given their
         // places up since (`forget_placed_text`), and the next frame finds new ones.
-        if self.paint.keep.off_once {
+        if self.paint.keep.text_given_up {
             return Err("places given up");
         }
         if self.paint.has_busy_retained_layers() || self.paint.keep.cycles.retained_conflict {

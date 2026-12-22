@@ -382,6 +382,7 @@ impl RuntimeCore {
         self.motion.clear_flights();
         self.paint.keep.cycles.bump_paint();
         self.paint.keep.invalidate();
+        self.paint.keep.text_given_up = true;
         self.paint.fast.invalidate_idle();
     }
 
