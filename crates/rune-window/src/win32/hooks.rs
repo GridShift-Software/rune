@@ -441,9 +441,9 @@ impl WindowHooks {
     pub(crate) fn post_deferred_action(&self, hwnd: HWND, action: Box<dyn FnOnce(bool)>) -> bool {
         let id = self.alloc_token();
         self.deferred_actions.borrow_mut().push_back((id, action));
-        // SAFETY: posts registered `DEFERRED_ACTION_MSG_ID` to live UI-thread `hwnd`.
+        // SAFETY: posts `DEFERRED_ACTION_MSG_ID` to live UI-thread `hwnd`.
         let posted = unsafe {
-            PostMessageW(hwnd, DEFERRED_ACTION_MSG_ID.get(), id as usize, 0)
+            PostMessageW(hwnd, DEFERRED_ACTION_MSG_ID, id as usize, 0)
         };
         if posted == 0 {
             let dropped = {

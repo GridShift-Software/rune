@@ -222,7 +222,7 @@ pub(crate) fn apply_fullscreen_diff(
     unsafe {
         crate::win32::ignore(SendMessageW(
             window,
-            SET_RETAIN_STATE_ON_SIZE_MSG_ID.get(),
+            SET_RETAIN_STATE_ON_SIZE_MSG_ID,
             1,
             0,
         ));
@@ -284,7 +284,7 @@ pub(crate) fn apply_fullscreen_diff(
 
         crate::win32::ignore(SendMessageW(
             window,
-            SET_RETAIN_STATE_ON_SIZE_MSG_ID.get(),
+            SET_RETAIN_STATE_ON_SIZE_MSG_ID,
             0,
             0,
         ));

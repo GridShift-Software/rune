@@ -268,7 +268,7 @@ impl Drop for Win32Window {
         self.thread_executor.execute_in_thread(move || {
             guard.restore_now();
             // SAFETY: destroys the HWND on the UI thread that owns it.
-            crate::win32::ignore(unsafe { PostMessageW(window.raw(), DESTROY_MSG_ID.get(), 0, 0) });
+            crate::win32::ignore(unsafe { PostMessageW(window.raw(), DESTROY_MSG_ID, 0, 0) });
         });
     }
 }

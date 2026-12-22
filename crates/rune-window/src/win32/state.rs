@@ -588,7 +588,7 @@ impl WindowFlags {
         unsafe {
             crate::win32::ignore(SendMessageW(
                 window,
-                SET_RETAIN_STATE_ON_SIZE_MSG_ID.get(),
+                SET_RETAIN_STATE_ON_SIZE_MSG_ID,
                 1,
                 0,
             ));
@@ -638,7 +638,7 @@ impl WindowFlags {
             crate::win32::ignore(SetWindowPos(window, ptr::null_mut(), 0, 0, 0, 0, swp));
             crate::win32::ignore(SendMessageW(
                 window,
-                SET_RETAIN_STATE_ON_SIZE_MSG_ID.get(),
+                SET_RETAIN_STATE_ON_SIZE_MSG_ID,
                 0,
                 0,
             ));

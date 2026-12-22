@@ -626,19 +626,19 @@ pub(crate) unsafe fn public_window_callback_inner(
                 result = ProcResult::DefWindowProc(wparam);
             }
             _ => {
-                if msg == DESTROY_MSG_ID.get() {
+                if msg == DESTROY_MSG_ID {
                     // SAFETY: destroys `window` on its owning UI thread.
                     crate::win32::ignore(unsafe { DestroyWindow(window) });
                     result = ProcResult::Value(0);
-                } else if msg == SET_RETAIN_STATE_ON_SIZE_MSG_ID.get() {
+                } else if msg == SET_RETAIN_STATE_ON_SIZE_MSG_ID {
                     userdata.window_state_lock().set_window_flags_in_place(|f| {
                         f.set(WindowFlags::MARKER_RETAIN_STATE_ON_SIZE, wparam != 0);
                     });
                     result = ProcResult::Value(0);
-                } else if msg == DEFERRED_ACTION_MSG_ID.get() {
+                } else if msg == DEFERRED_ACTION_MSG_ID {
                     userdata.hooks.run_deferred_action(wparam as u64);
                     result = ProcResult::Value(0);
-                } else if msg == TASKBAR_CREATED_MSG_ID.get() || msg == TASKBAR_BUTTON_CREATED_MSG_ID.get() {
+                } else if TASKBAR_CREATED_MSG_ID.is(msg) || TASKBAR_BUTTON_CREATED_MSG_ID.is(msg) {
                     // SAFETY: run default handling first so our `DeleteTab` / replay always runs last.
                     let res = unsafe { DefWindowProcW(window, msg, wparam, lparam) };
                     let skip_taskbar = userdata.window_state_lock().skip_taskbar;
@@ -646,7 +646,7 @@ pub(crate) unsafe fn public_window_callback_inner(
                         // SAFETY: re-applies `skip_taskbar` after Explorer restarts.
                         unsafe { set_skip_taskbar(window, true) };
                     }
-                    if msg == TASKBAR_BUTTON_CREATED_MSG_ID.get() {
+                    if TASKBAR_BUTTON_CREATED_MSG_ID.is(msg) {
                         userdata.hooks.notify_taskbar_button_created(window as isize);
                     }
                     result = ProcResult::Value(res);
@@ -748,11 +748,11 @@ pub(crate) unsafe extern "system" fn thread_event_target_callback(
                 // SAFETY: Win32 requires `DefWindowProcW` to clean up `WM_INPUT`.
                 unsafe { DefWindowProcW(window, msg, wparam, lparam) }
             }
-            _ if msg == USER_EVENT_MSG_ID.get() => {
+            USER_EVENT_MSG_ID => {
                 userdata.event_loop_runner.send_event(InternalEvent::UserEvent);
                 0
             }
-            _ if msg == EXEC_MSG_ID.get() => {
+            EXEC_MSG_ID => {
                 drain_exec_queue(&userdata.exec_tasks);
                 0
             }

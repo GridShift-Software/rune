@@ -23,7 +23,7 @@ use rune_win32::Win32::System::Threading::{
 use rune_win32::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWL_USERDATA, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
-    QS_ALLINPUT, RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WNDCLASSEXW,
+    QS_ALLINPUT, RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WM_APP, WNDCLASSEXW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
     WS_VISIBLE,
 };
@@ -93,7 +93,10 @@ static INIT_MAIN_THREAD_ID: unsafe extern "C" fn() = {
     init
 };
 
-/// Lazily registered Win32 custom message identifier.
+/// The least number `RegisterWindowMessageA` gives a message.
+const FIRST_REGISTERED: u32 = 0xC000;
+
+/// A message Windows numbers by its name, the same for every program.
 pub(crate) struct LazyMessageId {
     id: AtomicU32,
     name: &'static [u8],
@@ -102,7 +105,10 @@ pub(crate) struct LazyMessageId {
 impl LazyMessageId {
     const fn new(name: &'static [u8]) -> Self { Self { id: AtomicU32::new(0), name } }
 
-    pub(crate) fn get(&self) -> u32 {
+    /// Whether `msg` is this message. Its number is not asked for before a message that could be it.
+    pub(crate) fn is(&self, msg: u32) -> bool { msg >= FIRST_REGISTERED && msg == self.get() }
+
+    fn get(&self) -> u32 {
         let cached = self.id.load(Ordering::Relaxed);
         if cached != 0 { return cached; }
         debug_assert!(self.name.last() == Some(&0));
@@ -114,16 +120,17 @@ impl LazyMessageId {
     }
 }
 
-pub(crate) static USER_EVENT_MSG_ID: LazyMessageId = LazyMessageId::new(b"Rune::WakeupMsg\0");
-pub(crate) static EXEC_MSG_ID: LazyMessageId = LazyMessageId::new(b"Rune::ExecMsg\0");
-pub(crate) static DESTROY_MSG_ID: LazyMessageId = LazyMessageId::new(b"Rune::DestroyMsg\0");
-pub(crate) static SET_RETAIN_STATE_ON_SIZE_MSG_ID: LazyMessageId =
-    LazyMessageId::new(b"Rune::SetRetainStateOnSize\0");
+/// The engine's own messages, private to its windows: high in the `WM_APP` range, away from the
+/// low ones an application gives its own. Not registered by name, because Windows calls its text
+/// input hook for every posted message with a registered number, and that loads `msctf.dll`.
+pub(crate) const USER_EVENT_MSG_ID: u32 = WM_APP + 0x3F00;
+pub(crate) const EXEC_MSG_ID: u32 = WM_APP + 0x3F01;
+pub(crate) const DESTROY_MSG_ID: u32 = WM_APP + 0x3F02;
+pub(crate) const SET_RETAIN_STATE_ON_SIZE_MSG_ID: u32 = WM_APP + 0x3F03;
+pub(crate) const DEFERRED_ACTION_MSG_ID: u32 = WM_APP + 0x3F04;
 pub(crate) static TASKBAR_CREATED_MSG_ID: LazyMessageId = LazyMessageId::new(b"TaskbarCreated\0");
 pub(crate) static TASKBAR_BUTTON_CREATED_MSG_ID: LazyMessageId =
     LazyMessageId::new(b"TaskbarButtonCreated\0");
-pub(crate) static DEFERRED_ACTION_MSG_ID: LazyMessageId =
-    LazyMessageId::new(b"Rune::DeferredAction\0");
 
 /// Thread-safe closure dispatcher executing work on the Win32 UI thread.
 #[derive(Clone)]
@@ -160,7 +167,7 @@ impl EventLoopThreadExecutor {
         }
         // SAFETY: posts a payload-free wake signal (`WPARAM(0)`) to the helper HWND.
         let posted = unsafe {
-            PostMessageW(self.target_window.raw(), EXEC_MSG_ID.get(), 0, 0)
+            PostMessageW(self.target_window.raw(), EXEC_MSG_ID, 0, 0)
         };
         if posted == 0 {
             let mut cancelled: Option<ThreadExecTask> = None;
@@ -232,7 +239,7 @@ impl<T: Send + 'static> ProxyBackend<T> for Win32EventLoopProxy<T> {
         }
         // SAFETY: `PostMessageW` safely wakes the thread event target window from any thread.
         let posted = unsafe {
-            PostMessageW(self.target_window.raw(), USER_EVENT_MSG_ID.get(), 0, 0)
+            PostMessageW(self.target_window.raw(), USER_EVENT_MSG_ID, 0, 0)
         };
         if posted == 0 {
             let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
