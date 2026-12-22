@@ -146,6 +146,7 @@ impl TextSystem {
         self.windows.release();
         self.trim_masks(true);
         self.color_icons.trim();
+        self.drawings.clear();
         self.animated_icons.trim(false);
         self.dynamic_icons.trim();
         if !self.isolated {

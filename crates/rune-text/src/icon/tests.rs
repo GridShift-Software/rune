@@ -1,3 +1,5 @@
+use rune_svg::{Cap, Join};
+
 use super::*;
 use crate::{IconKind, TextSystem};
 

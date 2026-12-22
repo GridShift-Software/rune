@@ -517,7 +517,13 @@ impl TextSystem {
             None => {
                 // The masks an earlier launch saved are of drawings on whole pixels.
                 let hit = static_icon.filter(|_| key.part == 0).and_then(|ic| self.cached_icon(ic, px, key));
-                match hit.unwrap_or_else(|| rasterize_icon(data, (px, size), part, facing, stroke_scale, &mut self.atlas)) {
+                // One that stands between pixels or has no whole size is likely to move on. One that
+                // comes to rest on a whole pixel was read on its way.
+                let moves = key.part != 0 || short != 0;
+                match hit.unwrap_or_else(|| {
+                    let kept = if moves { self.drawings.of(icon_key, data) } else { self.drawings.have(icon_key) };
+                    rasterize_icon(data, kept, (px, size), part, facing, stroke_scale, &mut self.atlas)
+                }) {
                     Rasterized::Placed(g) => {
                         self.atlas.icons.insert(key, Some(g));
                         Some(g)

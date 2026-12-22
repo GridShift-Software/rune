@@ -310,6 +310,7 @@ impl TextSystem {
             #[cfg(test)]
             color_replays: 0,
             color_icons: ColorIcons::default(),
+            drawings: Default::default(),
             animated_icons: AnimatedIcons::default(),
             dynamic_icons: DynamicIconCache::default(),
             shaped: 0,

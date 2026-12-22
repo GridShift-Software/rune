@@ -489,6 +489,7 @@ impl TextSystem {
         self.paths.trim();
         crate::outline::trim_thread_scratch(idle_rest);
         if idle_rest {
+            self.drawings.clear();
             crate::icon::area::shrink_idle_scratch();
             crate::raster::effects::shrink_idle_scratch();
             crate::raster::synthetic_bold::shrink_idle_scratch();

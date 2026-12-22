@@ -19,6 +19,13 @@ static BARS: Icon = Icon {
     body: r#"<g opacity=".8"><rect x="4" y="9" width="4" height="11" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="2" fill="currentColor"/></g>"#,
 };
 
+/// Groups in groups, what they hand down, turns, dashes and three kinds of opacity.
+static NESTED: Icon = Icon {
+    name: "part-nested",
+    view: 24.0,
+    body: r#"<g transform="rotate(30 12 12)" stroke="currentColor" stroke-width="1.5" fill="none" opacity=".6"><g stroke-dasharray="3 2" stroke-dashoffset="1"><path d="M4 6C8 2 16 2 20 6"/></g><circle cx="12" cy="14" r="5" opacity=".5"/><path transform="translate(1 2)" d="M9 14h6" stroke-linecap="round"/></g><rect x="3" y="18" width="18" height="3" rx="1.5" fill="currentColor" fill-opacity="50%"/><g display="none"><path d="M0 0H24V24Z"/></g>"#,
+};
+
 /// The coverage in pixels and where its middle lies.
 fn weigh(cov: &[u8], px: u32) -> (f64, [f64; 2]) {
     let (mut sum, mut at) = (0.0, [0.0; 2]);
@@ -108,4 +115,39 @@ fn whole_pixels_share_one_mask_and_a_slide_takes_eight() {
         ts.icon_quad_placed_source(&icon, 18.0, [step as f32 * 0.137, 7.0], Facing::Upright, 1.0).expect("a mask");
     }
     assert_eq!(ts.atlas.icons.len(), 8, "one mask for each part of a pixel a slide stops at");
+    assert_eq!(ts.drawings.len(), 1, "the markup is read once for them");
+    ts.rest();
+    assert_eq!(ts.drawings.len(), 0, "an app at rest keeps no drawing");
+}
+
+#[test]
+fn a_kept_drawing_covers_what_its_markup_does() {
+    let mut drawings = drawing::Drawings::default();
+    for icon in [&PLAY, &CLOCK, &BARS, &NESTED] {
+        let (data, key) = (dynamic::IconData::from_icon(icon), IconCacheKey::Static(std::ptr::from_ref(icon).addr()));
+        for size in [14.0, 18.0, 22.5, 27.0] {
+            for (x, y) in (0..8u8).flat_map(|x| (0..8u8).map(move |y| (x, y))) {
+                let part = Part { x, y };
+                let (read, px) = covered(icon, size, part);
+                let [left, top] = part.px();
+                let place = Canvas { px, size, inset: Point::new(left, top), origin: Point::new(0.0, 0.0) };
+                let kept = drawings.of(key, data).expect("an icon of its own shapes").cover("", place, 1.0);
+                assert!(read.iter().any(|&c| c != 0) && kept == read, "{} at {size} px, part {x}/8, {y}/8", icon.name);
+            }
+        }
+    }
+    assert_eq!(drawings.len(), 4);
+}
+
+#[test]
+fn an_icon_that_needs_its_markup_again_is_not_kept() {
+    let mut drawings = drawing::Drawings::default();
+    for body in [
+        r#"<defs><clipPath id="a"><rect width="12" height="24"/></clipPath></defs><path clip-path="url(#a)" d="M0 0H24V24H0Z"/>"#,
+        r#"<circle cx="12" cy="12" r="4"><animate attributeName="r" values="4;8" dur="1s"/></circle>"#,
+    ] {
+        let icon = Icon { name: "part-again", view: 24.0, body };
+        assert!(drawings.of(IconCacheKey::Dynamic(1), dynamic::IconData::from_icon(&icon)).is_none());
+    }
+    assert_eq!(drawings.len(), 0);
 }

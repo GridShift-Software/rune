@@ -281,6 +281,8 @@ pub struct TextSystem {
     #[cfg(test)]
     color_replays: u64,
     color_icons: ColorIcons,
+    /// What icons that slide or grow draw, read once for all the masks they take.
+    drawings: icon::drawing::Drawings,
     animated_icons: AnimatedIcons,
     dynamic_icons: DynamicIconCache,
     /// Layouts shaped, a running count (shaping work counter for perf gates).
