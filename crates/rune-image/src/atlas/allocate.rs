@@ -12,11 +12,12 @@ use super::{
 use crate::pixels::FrameData;
 use crate::slots::SlotKey;
 
-/// Pages of its own texels a CPU-drawn atlas may give to one image each before it packs images onto
-/// shelves. A page that shows a picture's own bytes is not counted.
-const EXACT_PAGES: usize = 8;
-/// An image longer than this on either side gets a page of its own even beside a shelf page, which
-/// it would grow by whole 1024-texel rows.
+/// Pages of its own texels a CPU-drawn atlas gives to one small image each before it packs small
+/// images onto shelves: this many icons of 24 texels a side take less than the first rows of a
+/// shelf. A page that shows a picture's own bytes is not counted.
+const EXACT_PAGES: usize = 64;
+/// An image longer than this on either side gets a page of its own in any case. A shelf page would
+/// grow for it by whole 1024-texel rows.
 const SMALL_SIDE: u32 = 64;
 
 fn standalone_page_source_id(page: &ImagePage) -> Option<u64> {
@@ -223,9 +224,9 @@ impl ImageAtlas {
     /// Such a page is only its texels, with no texture switch to save by packing: a 160 × 160
     /// cover takes 100 KiB where a shelf page takes 1 MiB, and four icons 36 KiB where one takes
     /// 256 KiB. A picture that the app gave whole costs no texels at all there, being shown from
-    /// its own bytes, so each one gets a page. Many other small images still share a shelf. A
-    /// window that opens on the CPU and moves to the GPU leaves this off, so its images arrive
-    /// there packed.
+    /// its own bytes, so each one gets a page. Only where there are very many other small images do
+    /// they share a shelf. A window that opens on the CPU and moves to the GPU leaves this off, so
+    /// its images arrive there packed.
     pub fn set_exact_pages(&mut self, on: bool) {
         self.exact_pages = on;
     }
@@ -235,9 +236,17 @@ impl ImageAtlas {
             && self.backing == Backing::Cpu
             && w < IMAGE_ATLAS_SIZE
             && h <= IMAGE_ATLAS_SIZE
-            && (picture.is_some_and(|picture| ImagePage::can_borrow(picture, w, h))
-                || (self.active_non_standalone_pages() < EXACT_PAGES
-                    && (w.max(h) > SMALL_SIDE || !self.has_active_shelf_page(None))))
+            && (w.max(h) > SMALL_SIDE
+                || picture.is_some_and(|picture| ImagePage::can_borrow(picture, w, h))
+                || (self.small_copies() < EXACT_PAGES && !self.has_active_shelf_page(None)))
+    }
+
+    /// Pages that hold a copy of one small image.
+    fn small_copies(&self) -> usize {
+        self.pages
+            .iter()
+            .filter(|p| p.is_active() && p.width.max(p.height) <= SMALL_SIDE && !p.borrows())
+            .count()
     }
 
     fn allocate_exact(&mut self, w: u32, h: u32, picture: Option<&FrameData>) -> Option<(usize, u32, u32, bool)> {
@@ -291,11 +300,18 @@ impl ImageAtlas {
         self.deferred_this_frame.iter().chain(&self.deferred_prev_frame).any(|&(p, ..)| p == page)
     }
 
+    /// Whether `page` counts against `IMAGE_ATLAS_MAX_PAGES`, which bounds textures. A surface that
+    /// never leaves the CPU painter has none, and a page of one image takes no more than the image
+    /// there, so only its shelves count.
+    fn counts(&self, page: &ImagePage) -> bool {
+        page.is_active()
+            && !page.is_standalone_image()
+            && !page.is_tail_page()
+            && (!self.exact_pages || page.is_shelf())
+    }
+
     pub(super) fn active_non_standalone_pages(&self) -> usize {
-        self.pages
-            .iter()
-            .filter(|p| p.is_active() && !p.is_standalone_image() && !p.is_tail_page() && !p.borrows())
-            .count()
+        self.pages.iter().filter(|page| self.counts(page)).count()
     }
 
     pub(super) fn active_standalone_pages(&self) -> usize {
@@ -430,11 +446,11 @@ impl ImageAtlas {
                 break;
             }
             let is_standalone = self.pages[page_idx].is_standalone_image();
-            let is_tail = self.pages[page_idx].is_tail_page() || self.pages[page_idx].borrows();
+            let counts = self.counts(&self.pages[page_idx]);
             let helps = slot_count > IMAGE_ATLAS_MAX_SLOTS
                 || bytes > IMAGE_ATLAS_MAX_BYTES
                 || (is_standalone && active_standalone > IMAGE_ATLAS_MAX_STANDALONE_PAGES)
-                || (!is_standalone && !is_tail && active_non_standalone > IMAGE_ATLAS_MAX_PAGES);
+                || (counts && active_non_standalone > IMAGE_ATLAS_MAX_PAGES);
             if !helps {
                 continue;
             }
@@ -464,7 +480,7 @@ impl ImageAtlas {
                         active_standalone = active_standalone.saturating_sub(was_active);
                     } else {
                         bytes = bytes.saturating_sub(self.pages[s.page].pixel_bytes());
-                        if !is_tail {
+                        if counts {
                             active_non_standalone = active_non_standalone.saturating_sub(was_active);
                         }
                     }

@@ -1015,9 +1015,14 @@ fn exact_pages_hold_an_image_and_nothing_else() {
     assert_eq!(&atlas.pages[0].data()[..4], &[200, 40, 80, 255]);
 
     let pages: Vec<usize> = icons.iter().map(|icon| atlas.place(icon, [32.0, 32.0]).unwrap().page).collect();
-    assert_eq!(pages[..7], [1, 2, 3, 4, 5, 6, 7], "the first few images have pages of their own");
-    assert!(pages[7..].iter().all(|&page| page == 8), "the rest share one shelf page: {pages:?}");
-    assert_eq!(atlas.pages[8].width, IMAGE_ATLAS_SIZE);
+    assert_eq!(pages, (1..=12).collect::<Vec<_>>());
+    assert_eq!(atlas.total_bytes(), (160 * 160 + 12 * 32 * 32) * 4, "and an icon costs its own");
+    atlas.end_frame();
+
+    // They are more than an atlas may have textures, and those out of sight stay for a while.
+    atlas.place(&icons[0], [32.0, 32.0]).unwrap();
+    atlas.end_frame();
+    assert!(atlas.has_slot(&cover, 0) && icons.iter().all(|icon| atlas.has_slot(icon, 0)));
 
     // Unshown images give their pages back, and a new image takes the first free one.
     for _ in 0..=UNSHOWN_GRACE_FRAMES + 1 {
@@ -1027,7 +1032,7 @@ fn exact_pages_hold_an_image_and_nothing_else() {
     assert!(!atlas.has_slot(&cover, 0));
     let next = make_px(100, 80, [1, 2, 3, 255]);
     let again = atlas.place(&next, [100.0, 80.0]).unwrap();
-    assert_eq!((atlas.pages[again.page].width, atlas.pages[again.page].height), (100, 80));
+    assert_eq!((again.page, atlas.pages[0].width, atlas.pages[0].height), (0, 100, 80));
 }
 
 /// Exact pages stand in front of the shelf that small pictures share. One that becomes free is no
@@ -1038,22 +1043,27 @@ fn a_small_picture_goes_to_the_shared_shelf_past_a_free_page() {
     let mut atlas = ImageAtlas::default();
     atlas.set_backing(Backing::Cpu);
     atlas.set_exact_pages(true);
-    let covers: Vec<_> = (0..8u8).map(|n| copied_px(80, 80, [n, 0, 0, 255])).collect();
-    for cover in &covers {
-        atlas.place(cover, [80.0, 80.0]).unwrap();
+    let icons: Vec<_> = (0..64u8).map(|n| copied_px(24, 24, [n, 0, 0, 255])).collect();
+    for icon in &icons {
+        atlas.place(icon, [24.0, 24.0]).unwrap();
     }
+    let first_rows = (IMAGE_ATLAS_SIZE * IMAGE_PAGE_START_ROWS * 4) as usize;
+    assert!(atlas.heap_bytes() < first_rows, "{} bytes in 64 pages", atlas.heap_bytes());
     let small = copied_px(20, 20, [0, 9, 0, 255]);
     let shelf = atlas.place(&small, [20.0, 20.0]).unwrap().page;
-    assert!(atlas.pages[shelf].is_shelf() && shelf == 8, "the ninth page is the shared one");
-    // Once one cover has been out of sight for long enough its page is free.
+    assert!(atlas.pages[shelf].is_shelf() && shelf == 64, "the next one opens the shared page");
+    let cover = copied_px(80, 80, [0, 0, 7, 255]);
+    let beside = atlas.place(&cover, [80.0, 80.0]).unwrap().page;
+    assert_eq!((beside, atlas.pages[beside].width), (65, 80), "a larger one stays off it");
+    // Once one icon has been out of sight for long enough its page is free.
     for _ in 0..=UNSHOWN_GRACE_FRAMES + 1 {
-        for cover in covers.iter().filter(|cover| cover.id != covers[3].id) {
-            atlas.place(cover, [80.0, 80.0]).unwrap();
+        for icon in icons.iter().filter(|icon| icon.id != icons[3].id) {
+            atlas.place(icon, [24.0, 24.0]).unwrap();
         }
         atlas.place(&small, [20.0, 20.0]).unwrap();
         atlas.end_frame();
     }
-    assert!(!atlas.has_slot(&covers[3], 0) && !atlas.pages[3].is_active());
+    assert!(!atlas.has_slot(&icons[3], 0) && !atlas.pages[3].is_active());
 
     let bytes = atlas.heap_bytes();
     let next = copied_px(20, 20, [0, 0, 9, 255]);
@@ -1062,7 +1072,7 @@ fn a_small_picture_goes_to_the_shared_shelf_past_a_free_page() {
 }
 
 /// A picture shown from its own bytes takes a page and no texels, so each one gets a page, however
-/// many there are, and the bounds on pages go by the others alone.
+/// many there are, and no bound on pages counts it.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn every_borrowed_picture_has_a_page_of_its_own() {
@@ -1082,11 +1092,11 @@ fn every_borrowed_picture_has_a_page_of_its_own() {
     assert!(atlas.pages.iter().enumerate().all(|(n, page)| page.data_capacity() == 0 && page.data()[0] == n as u8));
     assert_eq!(atlas.active_non_standalone_pages(), 0);
 
-    // Others still find the first few pages theirs and share a shelf after that.
+    // Others have pages beside them, with texels of their own.
     let others: Vec<_> = (0..10u8).map(|n| copied_px(20, 20, [0, n, 0, 255])).collect();
     let pages: Vec<usize> = others.iter().map(|other| atlas.place(other, [20.0, 20.0]).unwrap().page).collect();
-    assert_eq!(pages, [40, 41, 42, 43, 44, 45, 46, 47, 48, 48]);
-    assert!(atlas.pages[47].width == 20 && atlas.pages[48].is_shelf());
+    assert_eq!(pages, (40..50).collect::<Vec<_>>());
+    assert!(atlas.pages[40..].iter().all(|page| page.data_capacity() == 20 * 20 * 4));
 
     // A picture that goes gives its page to the next one.
     atlas.end_frame();
