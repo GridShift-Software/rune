@@ -50,7 +50,7 @@ use super::fullscreen::{handle_windowposchanging, set_skip_taskbar};
 use super::hooks::{self, RecurseDepthGuard, WindowHooks};
 use super::ime::{ImeContext, handle_ime_composition};
 use super::keyboard::KeyEventBuilder;
-use super::keyboard::layout::LayoutCache;
+use super::keyboard::layout::{LayoutCache, warm_layout_beside};
 use super::pointer::handle_pointer_message;
 use super::raw_input;
 use super::state::{ImeState, MouseProperties, WindowAtomics, WindowFlags, WindowState};
@@ -670,6 +670,7 @@ pub(crate) unsafe fn public_window_callback_inner(
 }
 
 fn gain_active_focus(window: HWND, window_id: WindowId, userdata: &WindowData) {
+    warm_layout_beside();
     update_modifiers(window, userdata);
     MouseProperties::sync_os_cursor_for_window(&userdata.window_state, window, false);
     userdata.send_window_event(window_id, WindowEvent::Focused(true));

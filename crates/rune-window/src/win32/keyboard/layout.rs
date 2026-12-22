@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use rune_alloc::bitflags;
 use rune_win32::Win32::System::SystemServices::{LANG_JAPANESE, LANG_KOREAN};
+use rune_win32::Win32::System::Threading::GetCurrentThreadId;
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, GetKeyboardLayout, HKL, MAPVK_VK_TO_VSC_EX, MapVirtualKeyExW, ToUnicodeEx,
     VIRTUAL_KEY, VK_ACCEPT, VK_ADD, VK_APPS, VK_ATTN, VK_BACK, VK_BROWSER_BACK,
@@ -39,22 +40,32 @@ pub(crate) fn layout_cache() -> &'static Mutex<LayoutCache> {
     CACHE.get_or_init(|| Mutex::new(LayoutCache::default()))
 }
 
-/// Pre-warms the `ToUnicodeEx` 256-VK table for UI thread `thread_id` off the UI thread,
-/// avoiding an 8–10 ms stall on the first key or mouse event.
-pub(crate) fn warm_layout(thread_id: u32) {
+/// The keyboard layout of UI thread `thread_id` (0: the calling one), if its table isn't built yet.
+fn unbuilt_layout(thread_id: u32) -> Option<u64> {
     // SAFETY: `GetKeyboardLayout` accepts any thread id (or 0 for current thread).
     let hkl = unsafe { GetKeyboardLayout(thread_id) } as usize as u64;
-    let cached = layout_cache()
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .layouts
-        .contains_key(&hkl);
-    if cached {
-        return;
-    }
+    let cache = layout_cache().lock().unwrap_or_else(|e| e.into_inner());
+    (!cache.layouts.contains_key(&hkl)).then_some(hkl)
+}
+
+/// Builds the `ToUnicodeEx` 256-VK table for UI thread `thread_id` off the UI thread, where the
+/// first key would wait for it.
+pub(crate) fn warm_layout(thread_id: u32) {
+    let Some(hkl) = unbuilt_layout(thread_id) else { return };
     let layout = Arc::new(LayoutCache::prepare_layout(hkl));
     let mut cache = layout_cache().lock().unwrap_or_else(|e| e.into_inner());
     cache.layouts.entry(hkl).or_insert(layout);
+}
+
+/// Has a worker build the calling thread's table, for a window that just got the keyboard. One that
+/// never gets it, an overlay that takes no keys, never needs a table.
+pub(crate) fn warm_layout_beside() {
+    if unbuilt_layout(0).is_none() {
+        return;
+    }
+    // SAFETY: takes no arguments.
+    let thread = unsafe { GetCurrentThreadId() };
+    std::thread::Builder::new().name("rune-keyboard-layout".into()).spawn(move || warm_layout(thread)).ok();
 }
 
 #[inline]
@@ -293,9 +304,11 @@ impl LayoutCache {
 
     /// Reads current modifier and lock states (`SHIFT`, `CONTROL`, `ALT`, `SUPER`, `CAPS_LOCK`,
     /// `NUM_LOCK`, `SCROLL_LOCK`, `ALT_GRAPH`) without holding `LAYOUT_CACHE` across Win32 calls.
-    pub(crate) fn current_mods() -> ModifiersState {
-        let has_alt_graph = Self::current_layout().has_alt_graph;
-        let filter_out_altgr = has_alt_graph && key_pressed(VK_RMENU);
+    pub(crate) fn current_mods() -> ModifiersState { Self::mods_with(Self::current_layout) }
+
+    /// Only a held right Alt asks for the layout, so a pointer message builds no table.
+    pub(super) fn mods_with(layout: impl FnOnce() -> Arc<Layout>) -> ModifiersState {
+        let filter_out_altgr = key_pressed(VK_RMENU) && layout().has_alt_graph;
         let mut mods = ModifiersState::empty();
         mods.set(ModifiersState::SHIFT, key_pressed(VK_SHIFT));
         mods.set(ModifiersState::CONTROL, key_pressed(VK_CONTROL) && !filter_out_altgr);

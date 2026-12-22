@@ -5,6 +5,7 @@ pub(crate) mod surrogate;
 #[cfg(test)]
 mod tests;
 
+use std::cell::LazyCell;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::ptr;
 use std::sync::{Arc, Mutex};
@@ -12,7 +13,7 @@ use rune_core::time::now;
 
 use rune_win32::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetKeyState, GetKeyboardState, HKL, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX,
+    GetAsyncKeyState, GetKeyState, GetKeyboardLayout, GetKeyboardState, HKL, MAPVK_VK_TO_VSC_EX, MAPVK_VSC_TO_VK_EX,
     MapVirtualKeyExW, VIRTUAL_KEY, VK_ABNT_C2, VK_ADD, VK_CAPITAL, VK_CLEAR, VK_CONTROL,
     VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT,
     VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0,
@@ -97,7 +98,7 @@ impl KeyEventBuilder {
         let match_res = match msg_kind {
             WM_SETFOCUS => {
                 let kbd_state = get_async_kbd_state();
-                let events = Self::synthesize_kbd_state(ElementState::Pressed, &kbd_state);
+                let events = Self::synthesize_kbd_state(ElementState::Pressed, &kbd_state, get_layout);
                 MatchResult::MessagesToDispatch(self.pending.complete_multi(events))
             }
             WM_KILLFOCUS => {
@@ -106,7 +107,7 @@ impl KeyEventBuilder {
                 self.surrogates.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 self.translated.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 let kbd_state = read_kbd_state();
-                let events = Self::synthesize_kbd_state(ElementState::Released, &kbd_state);
+                let events = Self::synthesize_kbd_state(ElementState::Released, &kbd_state, get_layout);
                 MatchResult::MessagesToDispatch(self.pending.complete_multi(events))
             }
             WM_KEYDOWN | WM_SYSKEYDOWN => {
@@ -333,14 +334,20 @@ impl KeyEventBuilder {
         }
     }
 
-    fn synthesize_kbd_state(state: ElementState, key_state: &[u8; 256]) -> Vec<MessageAsKeyEvent> {
+    fn synthesize_kbd_state(
+        state: ElementState,
+        key_state: &[u8; 256],
+        get_layout: impl Fn() -> Arc<Layout>,
+    ) -> Vec<MessageAsKeyEvent> {
         const MODIFIER_VKS: [VIRTUAL_KEY; 8] = [
             VK_LCONTROL, VK_LSHIFT, VK_LMENU, VK_LWIN, VK_RCONTROL, VK_RSHIFT, VK_RMENU, VK_RWIN,
         ];
 
         let mut events = Vec::new();
-        let layout = LayoutCache::current_layout();
-        let hkl = hkl_from_u64(layout.hkl);
+        // SAFETY: `GetKeyboardLayout(0)` queries the calling thread's active HKL.
+        let hkl = unsafe { GetKeyboardLayout(0) };
+        // A click that brings the focus holds a mouse button and no key: it builds no table.
+        let layout = LazyCell::new(get_layout);
         let caps_lock_on = (key_state[usize::from(VK_CAPITAL)] & 1) != 0;
         let num_lock_on = (key_state[usize::from(VK_NUMLOCK)] & 1) != 0;
 

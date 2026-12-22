@@ -2,15 +2,16 @@
 //! synthetic focus modifier ordering, AltGr effective-Control handling, and `ToUnicodeEx` dead-key
 //! decoding with `wFlags = 0x4`.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use rune_win32::Win32::Foundation::HWND;
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyboardLayoutList, HKL, KLF_NOTELLSHELL, LoadKeyboardLayoutW, MAPVK_VK_TO_VSC_EX,
+    GetKeyboardLayout, GetKeyboardLayoutList, HKL, KLF_NOTELLSHELL, LoadKeyboardLayoutW, MAPVK_VK_TO_VSC_EX,
     MapVirtualKeyExW, ToUnicodeEx, UnloadKeyboardLayout, VK_A, VK_B, VK_BACK, VK_CAPITAL,
-    VK_CONTROL, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_OEM_7, VK_RCONTROL,
+    VK_CONTROL, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MENU, VK_OEM_7, VK_RCONTROL,
     VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT, VK_SPACE,
 };
 use rune_win32::Win32::UI::WindowsAndMessaging::{
@@ -20,7 +21,7 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
 
 use crate::event::ElementState;
 use crate::keyboard::scancode::from_win32_scancode;
-use crate::keyboard::{Key, KeyCode, NamedKey, NativeKeyCode, PhysicalKey, SmolStr};
+use crate::keyboard::{Key, KeyCode, ModifiersState, NamedKey, NativeKeyCode, PhysicalKey, SmolStr};
 
 use super::layout::{
     KeyTable, Layout, LayoutCache, ToUnicodeResult, WindowsModifiers, decode_dead_key, hkl_from_u64,
@@ -278,7 +279,7 @@ fn synthesize_kbd_state_orders_modifiers_and_deduplicates() {
         kbd[usize::from(vk)] = 0x80;
     }
 
-    let released = KeyEventBuilder::synthesize_kbd_state(ElementState::Released, &kbd);
+    let released = KeyEventBuilder::synthesize_kbd_state(ElementState::Released, &kbd, LayoutCache::current_layout);
     assert!(released.iter().all(|e| e.is_synthetic && e.event.state == ElementState::Released));
     let released_keys: Vec<PhysicalKey> = released.iter().map(|e| e.event.physical_key).collect();
     assert_eq!(
@@ -312,7 +313,7 @@ fn synthesize_kbd_state_orders_modifiers_and_deduplicates() {
     let killfocus_keys: Vec<PhysicalKey> = killfocus.iter().map(|e| e.event.physical_key).collect();
     assert_eq!(killfocus_keys, released_keys);
 
-    let pressed = KeyEventBuilder::synthesize_kbd_state(ElementState::Pressed, &kbd);
+    let pressed = KeyEventBuilder::synthesize_kbd_state(ElementState::Pressed, &kbd, LayoutCache::current_layout);
     assert!(pressed.iter().all(|e| e.is_synthetic && e.event.state == ElementState::Pressed));
     let pressed_keys: Vec<PhysicalKey> = pressed.iter().map(|e| e.event.physical_key).collect();
     assert_eq!(
@@ -335,7 +336,66 @@ fn synthesize_kbd_state_orders_modifiers_and_deduplicates() {
     // Toggled-only Caps Lock (bit 0 set, bit 7 clear) must not emit a synthetic key event.
     let mut toggled_only = [0u8; 256];
     toggled_only[usize::from(VK_CAPITAL)] = 0x01;
-    assert!(KeyEventBuilder::synthesize_kbd_state(ElementState::Released, &toggled_only).is_empty());
+    let released = KeyEventBuilder::synthesize_kbd_state(ElementState::Released, &toggled_only, LayoutCache::current_layout);
+    assert!(released.is_empty());
+}
+
+/// The table of a keyboard layout takes a few milliseconds to build. A pointer that moves over a
+/// window, or a click that brings it the focus, waits for none.
+#[test]
+fn only_a_key_asks_for_the_keyboard_table() {
+    // SAFETY: queries the calling thread's active HKL.
+    let hkl = unsafe { GetKeyboardLayout(0) } as usize as u64;
+    let asked = Cell::new(0);
+    let layout = || {
+        asked.set(asked.get() + 1);
+        synthetic_layout(hkl, true)
+    };
+
+    let mut held = [0u8; 256];
+    held[usize::from(VK_LBUTTON)] = 0x80;
+    for state in [ElementState::Pressed, ElementState::Released] {
+        assert!(KeyEventBuilder::synthesize_kbd_state(state, &held, &layout).is_empty());
+    }
+    let _held = HeldKeys::set(&held);
+    assert_eq!(LayoutCache::mods_with(layout), ModifiersState::empty());
+    assert_eq!(asked.get(), 0);
+
+    // AltGr is the right Alt of a layout with a third level: that one is asked.
+    held[usize::from(VK_RMENU)] = 0x80;
+    held[usize::from(VK_MENU)] = 0x80;
+    held[usize::from(VK_CONTROL)] = 0x80;
+    let _held = HeldKeys::set(&held);
+    assert_eq!(LayoutCache::mods_with(layout), ModifiersState::ALT_GRAPH);
+    assert_eq!(asked.get(), 1);
+    assert_eq!(
+        LayoutCache::mods_with(|| synthetic_layout(hkl, false)),
+        ModifiersState::ALT | ModifiersState::CONTROL
+    );
+}
+
+/// The calling thread's key states for as long as it lives, then no key held.
+struct HeldKeys;
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    /// Not among the crate's bindings: nothing but this test holds keys down.
+    fn SetKeyboardState(states: *const u8) -> i32;
+}
+
+impl HeldKeys {
+    fn set(keys: &[u8; 256]) -> Self {
+        // SAFETY: `keys` holds the 256 states that the call reads. They are this thread's own.
+        assert_ne!(unsafe { SetKeyboardState(keys.as_ptr()) }, 0);
+        HeldKeys
+    }
+}
+
+impl Drop for HeldKeys {
+    fn drop(&mut self) {
+        // SAFETY: as in `set`.
+        ignore(unsafe { SetKeyboardState([0u8; 256].as_ptr()) });
+    }
 }
 
 #[test]

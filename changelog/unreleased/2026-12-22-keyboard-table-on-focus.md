@@ -1,0 +1,1 @@
+- Build the keyboard layout's table on Windows when a window first gets the keyboard, not at every launch. An overlay that never takes keys builds none.

@@ -323,14 +323,6 @@ fn run_configured(
         return Err("event loop: no window server session (no one is logged in to this Mac)".into());
     }
     crate::marks::mark("loop.built");
-    // winit's table for the keyboard layout, which the first key or mouse message would build on
-    // this thread (8-10 ms, every virtual key through `ToUnicodeEx`): built beside the launch.
-    #[cfg(target_os = "windows")]
-    {
-        // SAFETY: no arguments; this thread runs the loop.
-        let thread = unsafe { rune_win32::Win32::System::Threading::GetCurrentThreadId() };
-        std::thread::Builder::new().name("rune-keyboard-layout".into()).spawn(move || winit::platform::windows::warm_keyboard_layout(thread)).ok();
-    }
     event_loop.set_control_flow(ControlFlow::Wait);
     #[cfg(target_os = "macos")]
     crate::platform::app_icon::launched();
