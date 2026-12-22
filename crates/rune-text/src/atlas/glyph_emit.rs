@@ -224,7 +224,7 @@ impl TextSystem {
                     return Placed::Other;
                 };
                 // A colour glyph an earlier launch saved: no paint.
-                let has_table = |t: &[u8; 4]| font_ref.table_data(skrifa::Tag::new(t)).is_some();
+                let has_table = |t: &[u8; 4]| self.color_fonts && font_ref.table_data(skrifa::Tag::new(t)).is_some();
                 let has_colr = has_table(b"COLR");
                 let has_bitmap = has_table(b"CBDT") || has_table(b"sbix");
                 let color_font = has_colr || has_bitmap;

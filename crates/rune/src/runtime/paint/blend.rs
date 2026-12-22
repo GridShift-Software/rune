@@ -143,6 +143,13 @@ impl RuntimeCore {
         self.text.font_smoothing()
     }
 
+    /// `App::color_fonts` and `OverlaySpec::color_fonts`.
+    pub(crate) fn set_color_fonts(&mut self, on: bool) {
+        if self.text.set_color_fonts(on) {
+            self.commit.dirty = true;
+        }
+    }
+
     /// Controls whether fixed-scale translation/scroll glides may switch Windfoil text to
     /// per-pixel outlines (`Emit::Outline`). Defaults to `true`; low-fill-rate GPU hosts set this
     /// to `false` so fixed-scale glides stay on cached atlas quads (`Emit::Atlas` / `TextQuads`)

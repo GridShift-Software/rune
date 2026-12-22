@@ -126,6 +126,7 @@ impl RuntimeCore {
             srgb_blend,
             font_smoothing,
             respect_user_font_smoothing,
+            color_fonts,
             emoji_family,
             script_fallbacks,
             family_features,
@@ -153,6 +154,7 @@ impl RuntimeCore {
         self.set_srgb_blend(srgb_blend);
         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
         self.set_font_smoothing(font_smoothing);
+        self.set_color_fonts(color_fonts);
         if let Some(emoji) = emoji_family {
             self.set_emoji_family(Some(&emoji));
         }

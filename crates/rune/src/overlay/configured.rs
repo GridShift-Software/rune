@@ -116,6 +116,12 @@ impl<T: 'static> OverlaySpec<T> {
         /// default). With a `Compositor`, `Frame::srgb_blend` says which encoding its passes must
         /// match.
         srgb_blend(enabled: bool) => runtime.srgb_blend;
+        /// Whether emoji and the glyphs of other colour fonts draw in their own colours (on by
+        /// default). Off, each draws its font's plain outline in the text's colour, as CSS
+        /// `font-variant-emoji: text` asks for and as Direct2D draws text without
+        /// `D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`. A colour font without outlines (bitmap
+        /// emoji) then draws nothing.
+        color_fonts(on: bool) => runtime.color_fonts;
         /// Selects how this overlay derives its surface dimensions from its layout content
         /// (defaults to [`ContentSizing::Fixed`](crate::ContentSizing::Fixed)).
         ///

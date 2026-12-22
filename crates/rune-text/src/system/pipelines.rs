@@ -171,6 +171,21 @@ impl TextSystem {
         coretext_match::coverage_exponent(self.smoothing, fill, apple, coretext_match::windows_gamma())
     }
 
+    /// Whether emoji and the glyphs of other colour fonts draw in their own colours, as they do
+    /// unless told otherwise. Off, each draws its plain outline in the text's colour. Returns
+    /// whether that changed anything.
+    #[doc(hidden)]
+    pub fn set_color_fonts(&mut self, on: bool) -> bool {
+        if self.color_fonts == on {
+            return false;
+        }
+        self.color_fonts = on;
+        if self.has_masks() {
+            self.release_masks_keeping_backing();
+        }
+        true
+    }
+
     /// Rasterise and place glyphs in `mode` from the next placement on, with its CoreGraphics
     /// stages ([`FontSmoothing::pipeline`]). Glyphs already rasterised in another mode stay
     /// cached under their own keys.

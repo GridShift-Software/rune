@@ -250,6 +250,8 @@ pub struct TextSystem {
     installed: std::collections::HashSet<String>,
     /// Raw CSS family lists already resolved by `load_installed` (non-emoji mode).
     installed_lists: rune_core::HashSet<String>,
+    /// Whether glyphs with colours of their own draw in them (`set_color_fonts`).
+    color_fonts: bool,
     /// Whether the installed families the sans and mono slots name after one of the app's own are
     /// still to be loaded, for the first character the app's family lacks (`load_deferred_slots`).
     slots_deferred: [bool; 2],

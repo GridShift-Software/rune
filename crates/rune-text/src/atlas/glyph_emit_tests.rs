@@ -306,3 +306,27 @@ fn multi_span_ltr_and_rtl_ligatures_emit_matching_quad_positions_direct_and_cach
         assert_eq!(s_r3, u_r3);
     }
 }
+
+/// Segoe UI Emoji holds a glyph's layers of colour and one plain outline of it.
+#[cfg(target_os = "windows")]
+#[test]
+fn an_emoji_draws_its_plain_outline_with_colour_fonts_off() {
+    let mut ts = TextSystem::default();
+    let quads = |ts: &mut TextSystem| {
+        let laid = ts.layout_rich("\u{1F600}", &[], TextStyle::new(32.0, 400.0), 1.0, None);
+        let mut out = Vec::new();
+        ts.glyphs_for_layout(&laid, 1.0, [4.0, 4.0], true, &mut out);
+        assert!(!out.is_empty(), "the emoji draws");
+        out
+    };
+    let coloured = quads(&mut ts);
+    assert!(coloured.iter().all(|q| q.color != 0), "a picture by default");
+    assert!(ts.set_color_fonts(false));
+    assert!(!ts.set_color_fonts(false), "off already");
+    let plain = quads(&mut ts);
+    assert!(plain.iter().all(|q| q.color == 0), "a mask in the text's colour");
+    let side = |q: &crate::GlyphQuad| q.rect[2].max(q.rect[3]);
+    assert!((side(&plain[0]) - side(&coloured[0])).abs() < 8.0, "of the same size");
+    assert!(ts.set_color_fonts(true));
+    assert!(quads(&mut ts).iter().all(|q| q.color != 0), "and back");
+}

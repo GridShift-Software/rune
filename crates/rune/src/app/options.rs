@@ -48,6 +48,12 @@ impl<S: 'static> App<S> {
         /// backgrounds, as CoreText does. On by default. With a `Compositor`, `Frame::srgb_blend`
         /// says which encoding its passes must match.
         srgb_blend(enabled: bool) => runtime.srgb_blend;
+        /// Whether emoji and the glyphs of other colour fonts draw in their own colours (on by
+        /// default). Off, each draws its font's plain outline in the text's colour, as CSS
+        /// `font-variant-emoji: text` asks for and as Direct2D draws text without
+        /// `D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`. A colour font without outlines (bitmap
+        /// emoji) then draws nothing.
+        color_fonts(on: bool) => runtime.color_fonts;
         /// Tab and Shift-Tab visit every focusable control, buttons included, whatever the system's
         /// keyboard navigation setting. Off (the default), Tab follows macOS: with Keyboard
         /// navigation off it visits only text fields and lists (and Option-Tab every control, with
