@@ -66,10 +66,11 @@ pub(super) fn accent_palette_colors(palette: &[u8]) -> Option<[[u8; 4]; 2]> {
     const LIGHT2: usize = 1;
     const DARK1: usize = 4;
     let shades = palette.as_chunks::<4>().0;
-    if shades.len() < 7 || shades[..7].iter().any(|shade| shade[3] != 0xff) {
+    if shades.len() < 7 || shades[..7].iter().any(|shade| !matches!(shade[3], 0 | 0xff)) {
         return None;
     }
-    Some([shades[DARK1], shades[LIGHT2]])
+    // Windows writes the palette of a picked accent opaque, and ships its default with no alpha.
+    Some([DARK1, LIGHT2].map(|at| [shades[at][0], shades[at][1], shades[at][2], 0xff]))
 }
 
 /// Like [`try_windows_accent_from_rgba8`], falling back to [`SystemAccent::DEFAULT`] when either

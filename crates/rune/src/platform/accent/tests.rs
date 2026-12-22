@@ -448,8 +448,14 @@ fn accent_palette_gives_the_two_shades_ui_settings_would() {
     let light2 = [7, 147, 255, 255];
     assert_eq!(super::windows::accent_palette_colors(&palette), Some([dark1, light2]));
     assert_eq!(super::windows::accent_palette_colors(&palette[..24]), None, "a short palette");
+    // The palette Windows 11 ships with, which no picked accent has replaced yet.
+    let shipped = [
+        0x99, 0xeb, 0xff, 0, 0x4c, 0xc2, 0xff, 0, 0, 0x91, 0xf8, 0, 0, 0x78, 0xd4, 0, 0, 0x67, 0xc0, 0, 0,
+        0x3e, 0x92, 0, 0, 0x1a, 0x68, 0, 0xf7, 0x63, 0x0c, 0,
+    ];
+    assert_eq!(super::windows::accent_palette_colors(&shipped), Some([[0, 0x67, 0xc0, 255], [0x4c, 0xc2, 0xff, 255]]));
     let mut unknown = palette;
-    unknown[3] = 0;
+    unknown[3] = 0x7f;
     assert_eq!(super::windows::accent_palette_colors(&unknown), None, "an unknown format");
 }
 
