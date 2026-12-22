@@ -399,14 +399,20 @@ pub(crate) fn note_family_features(map: &FamilyFeatureMap) {
 /// `Tx::set_emoji_family`, or this thread builds a [`TextSystem`] with different fonts. A cache of
 /// measured sizes mixes it into its key.
 ///
+/// A window or an overlay loads the fonts its own lack on a worker. In its view and its `poll` a text
+/// with such a letter is measured at once, with the font's box for the letter, and this value
+/// changes when the font is there: measure again then.
+///
 /// A thread that has built its own [`TextSystem`] or holds a [`with_families`] or [`with_fonts`]
 /// guard has an epoch in its own scope, distinct from the process-wide epoch and from other
 /// guards, so caches keyed on it never mix scopes or invalidate on another thread's `TextSystem`.
 pub fn font_epoch() -> u64 {
+    let mut arrived = 0;
     if OVERRIDE.with_borrow(Option::is_none)
         && let Some(lent_epoch) = LENT.with(|cell| {
             cell.try_borrow().ok().and_then(|slot| {
                 let t = slot.as_ref()?;
+                arrived = t.fallbacks_arrived();
                 (t.is_isolated() || t.has_measurer()).then(|| {
                     (3u64 << 62) | ((t.instance_id & 0x3FFF_FFFF) << 32) | (t.text_epoch() & 0xFFFF_FFFF)
                 })
@@ -415,7 +421,7 @@ pub fn font_epoch() -> u64 {
     {
         return lent_epoch;
     }
-    let faces = crate::fonts::full_faces::count() as u64;
+    let faces = crate::fonts::full_faces::count() as u64 + arrived;
     let base = OVERRIDE.with_borrow(|o| match o {
         Some(f) => epoch_of(f),
         None => THREAD_FONTS.with_borrow(|t| match t {

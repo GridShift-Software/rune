@@ -118,6 +118,22 @@ fn async_fallback_arrival_registers_preloaded_blobs_bumps_epoch_and_clears_ready
 }
 
 #[test]
+fn a_view_learns_from_the_font_epoch_that_a_missing_font_arrived() {
+    let mut ts = TextSystem::new_local(&[], ("Inter", "Inter"));
+    ts.set_async_fallback_waker(Some(Arc::new(|| {})));
+    let epoch = |ts: &mut TextSystem| crate::measure::lend(ts, crate::measure::font_epoch);
+    let (before, outside) = (epoch(&mut ts), crate::measure::font_epoch());
+    assert_eq!(epoch(&mut ts), before);
+
+    let path = bundled_font("IBMPlexMono-Regular.ttf");
+    let blob = blobs::load_blob(&path).expect("bundled IBMPlexMono-Regular.ttf");
+    ts.fallbacks.async_load.push_for_test(FallbackResult::InstalledFamily { name: "IBM Plex Mono".to_owned(), entries: vec![(path, blob)] });
+    assert!(ts.follow_async_fallbacks());
+    assert_ne!(epoch(&mut ts), before);
+    assert_eq!(crate::measure::font_epoch(), outside, "what this thread measures elsewhere stays");
+}
+
+#[test]
 fn empty_non_deferred_async_result_does_not_trigger_spurious_relayout() {
     let mut ts = TextSystem::new_local(&[], ("Inter", "ui-monospace"));
     ts.set_async_fallback_waker(Some(Arc::new(|| {})));

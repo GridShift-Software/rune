@@ -288,6 +288,8 @@ pub(super) struct AsyncFallbacks {
     asked: bool,
     /// Whether a letter was left out for one of them ([`Self::leave_out`]).
     left_out: bool,
+    /// How often results changed what texts are laid out with.
+    arrived: u32,
     /// One load state per [`FallbackSlot`], in its order.
     slots: [SlotLoadState; FallbackSlot::COUNT],
     /// Bit `i` is set while an async `FallbackJob::Script` for `SCRIPT_FONTS[i]` is in flight.
@@ -755,10 +757,17 @@ impl TextSystem {
         }
         changed |= self.fallbacks.async_load.owes_boxes();
         if changed {
+            let load = &mut self.fallbacks.async_load;
+            load.arrived = load.arrived.wrapping_add(1);
             self.invalidate_for_system_fallback();
             self.sync_fonts_gauge();
         }
         changed
+    }
+
+    /// How often fallback fonts the worker loaded changed what this text system measures.
+    pub(crate) fn fallbacks_arrived(&self) -> u64 {
+        u64::from(self.fallbacks.async_load.arrived)
     }
 
     fn apply_async_fallback(&mut self, result: FallbackResult) -> bool {
