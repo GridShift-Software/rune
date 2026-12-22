@@ -132,6 +132,26 @@ impl Painter<'_, '_> {
         }
         let mut count = 0u64;
         let segs = self.segments(r, None, clip);
+        // A mask at rest that nothing hides or clips in this tile, as nearly every glyph is.
+        if let [seg] = &segs[..]
+            && !lcd && !filtered && !seg.faded && self.depth == 0
+            && seg.vis.is_whole(r[0], r[2])
+            && centres(seg.whole, r[0], r[2]) == (r[0], r[2])
+        {
+            let (left, n) = (i.uv[0] as i32 + floor_i32(r[0] as f32 + 0.5 - i.rect[0]), r[2] - r[0]);
+            if left >= 0 && left + n as i32 <= side {
+                let channel = &self.pow.tables[table].channel;
+                for y in r[1]..r[3] {
+                    let ty = i.uv[1] as i32 + floor_i32(y as f32 + 0.5 - i.rect[1]);
+                    if ty < 0 || ty >= rows { continue; }
+                    let from = (ty * side + left) as usize;
+                    count += blend::over_mask_row(self.surface.row(r[0], y, n), &mask[from..from + n as usize], i.fill, channel);
+                }
+                self.stats.glyph_px += count;
+                self.segs = segs;
+                return;
+            }
+        }
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             let py = y as f32 + 0.5;
             let row_alpha = seg.row_alpha(clip, py);

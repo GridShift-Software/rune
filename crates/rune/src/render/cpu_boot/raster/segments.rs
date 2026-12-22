@@ -45,6 +45,10 @@ impl Ranges {
     #[inline]
     pub(super) fn is_empty(&self) -> bool { self.len == 0 }
 
+    /// Whether nothing is taken out of `[a, b)`.
+    #[inline]
+    pub(super) fn is_whole(&self, a: u32, b: u32) -> bool { self.len == 1 && self.runs[0] == (a, b) }
+
     #[inline]
     fn single(a: u32, b: u32) -> Self {
         let mut runs = [(0, 0); RANGES];
