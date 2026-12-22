@@ -12,7 +12,8 @@ use super::{
 use crate::pixels::FrameData;
 use crate::slots::SlotKey;
 
-/// Pages a CPU-drawn atlas may give to one image each before it packs images onto shelves.
+/// Pages of its own texels a CPU-drawn atlas may give to one image each before it packs images onto
+/// shelves. A page that shows a picture's own bytes is not counted.
 const EXACT_PAGES: usize = 8;
 /// An image longer than this on either side gets a page of its own even beside a shelf page, which
 /// it would grow by whole 1024-texel rows.
@@ -221,19 +222,22 @@ impl ImageAtlas {
     /// Lets images have pages of their own size, for a surface that never leaves the CPU painter.
     /// Such a page is only its texels, with no texture switch to save by packing: a 160 × 160
     /// cover takes 100 KiB where a shelf page takes 1 MiB, and four icons 36 KiB where one takes
-    /// 256 KiB. Many small images still share a shelf. A window that opens on the CPU and moves to
-    /// the GPU leaves this off, so its images arrive there packed.
+    /// 256 KiB. A picture that the app gave whole costs no texels at all there, being shown from
+    /// its own bytes, so each one gets a page. Many other small images still share a shelf. A
+    /// window that opens on the CPU and moves to the GPU leaves this off, so its images arrive
+    /// there packed.
     pub fn set_exact_pages(&mut self, on: bool) {
         self.exact_pages = on;
     }
 
-    fn wants_exact_page(&self, w: u32, h: u32) -> bool {
+    fn wants_exact_page(&self, w: u32, h: u32, picture: Option<&FrameData>) -> bool {
         self.exact_pages
             && self.backing == Backing::Cpu
             && w < IMAGE_ATLAS_SIZE
             && h <= IMAGE_ATLAS_SIZE
-            && self.active_non_standalone_pages() < EXACT_PAGES
-            && (w.max(h) > SMALL_SIDE || !self.has_active_shelf_page(None))
+            && (picture.is_some_and(|picture| ImagePage::can_borrow(picture, w, h))
+                || (self.active_non_standalone_pages() < EXACT_PAGES
+                    && (w.max(h) > SMALL_SIDE || !self.has_active_shelf_page(None))))
     }
 
     fn allocate_exact(&mut self, w: u32, h: u32, picture: Option<&FrameData>) -> Option<(usize, u32, u32, bool)> {
@@ -257,7 +261,7 @@ impl ImageAtlas {
 
     /// `picture` is what the slot will show, when it is one whole picture as the app gave it.
     pub(super) fn allocate(&mut self, w: u32, h: u32, picture: Option<&FrameData>) -> (usize, u32, u32, bool) {
-        if self.wants_exact_page(w, h)
+        if self.wants_exact_page(w, h, picture)
             && let Some(placed) = self.allocate_exact(w, h, picture)
         {
             return placed;
@@ -290,7 +294,7 @@ impl ImageAtlas {
     pub(super) fn active_non_standalone_pages(&self) -> usize {
         self.pages
             .iter()
-            .filter(|p| p.is_active() && !p.is_standalone_image() && !p.is_tail_page())
+            .filter(|p| p.is_active() && !p.is_standalone_image() && !p.is_tail_page() && !p.borrows())
             .count()
     }
 
@@ -302,6 +306,11 @@ impl ImageAtlas {
     }
 
     fn non_standalone_cutoff(&self, active_only: bool) -> usize {
+        // The bound is there for textures. A surface that never leaves the CPU painter has none, and
+        // moving its images forward would only copy them.
+        if self.exact_pages {
+            return self.pages.len();
+        }
         let mut count = 0usize;
         for (i, p) in self.pages.iter().enumerate() {
             if (!active_only || p.is_active()) && !p.is_standalone_image() && !p.is_tail_page() {
@@ -421,7 +430,7 @@ impl ImageAtlas {
                 break;
             }
             let is_standalone = self.pages[page_idx].is_standalone_image();
-            let is_tail = self.pages[page_idx].is_tail_page();
+            let is_tail = self.pages[page_idx].is_tail_page() || self.pages[page_idx].borrows();
             let helps = slot_count > IMAGE_ATLAS_MAX_SLOTS
                 || bytes > IMAGE_ATLAS_MAX_BYTES
                 || (is_standalone && active_standalone > IMAGE_ATLAS_MAX_STANDALONE_PAGES)

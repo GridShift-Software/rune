@@ -346,16 +346,22 @@ impl ImagePage {
     /// are the image's, is shown as it lies in memory rather than copied.
     pub(crate) fn new_exact(w: u32, h: u32, picture: Option<&FrameData>) -> Self {
         debug_assert_ne!(w, IMAGE_ATLAS_SIZE);
-        let whole = |picture: &&FrameData| {
-            matches!(picture, FrameData::Rgba(..) | FrameData::SharedRgba(..)) && picture.slice(0, 0, w, h).is_some()
-        };
-        let picture = picture.filter(whole);
+        let picture = picture.filter(|picture| Self::can_borrow(picture, w, h));
         let mut page = Self::with_size((w, h), picture.is_none());
         if let Some(picture) = picture {
             page.data = Texels::Picture(picture.clone());
         }
         page
     }
+
+    /// Whether a page of `w × h` can show `picture` from the bytes the app gave.
+    pub(crate) fn can_borrow(picture: &FrameData, w: u32, h: u32) -> bool {
+        matches!(picture, FrameData::Rgba(..) | FrameData::SharedRgba(..)) && picture.slice(0, 0, w, h).is_some()
+    }
+
+    /// Whether this page holds no texels of its own, only the picture it shows. Such a page takes
+    /// next to nothing, so no bound on pages counts it.
+    pub(crate) fn borrows(&self) -> bool { matches!(self.data, Texels::Picture(_)) }
 
     /// Whether the texels of this page are `picture`'s own bytes.
     pub(crate) fn shows(&self, picture: &FrameData) -> bool {

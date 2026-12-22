@@ -993,14 +993,20 @@ fn cross_page_rest_compaction_moves_page2_onto_page0_and_truncates_trailing_page
     assert_eq!(gpu_pin.place(&no_cb, [256.0; 2]).unwrap(), orig);
 }
 
+/// A picture whose bytes a page has to copy.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+fn copied_px(w: u32, h: u32, rgba: [u8; 4]) -> Pixels {
+    Pixels::from_rgba_gpu_only(w, h, rgba.repeat((w * h) as usize))
+}
+
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
 #[test]
 fn exact_pages_hold_an_image_and_nothing_else() {
     let mut atlas = ImageAtlas::default();
     atlas.set_backing(Backing::Cpu);
     atlas.set_exact_pages(true);
-    let cover = make_px(160, 160, [200, 40, 80, 255]);
-    let icons: Vec<_> = (0..12).map(|n| make_px(32, 32, [n * 9, 10, 20, 255])).collect();
+    let cover = copied_px(160, 160, [200, 40, 80, 255]);
+    let icons: Vec<_> = (0..12).map(|n| copied_px(32, 32, [n * 9, 10, 20, 255])).collect();
 
     let placed = atlas.place(&cover, [160.0, 160.0]).unwrap();
     assert_eq!(placed.rect, [0, 0, 160, 160]);
@@ -1032,11 +1038,11 @@ fn a_small_picture_goes_to_the_shared_shelf_past_a_free_page() {
     let mut atlas = ImageAtlas::default();
     atlas.set_backing(Backing::Cpu);
     atlas.set_exact_pages(true);
-    let covers: Vec<_> = (0..8u8).map(|n| make_px(80, 80, [n, 0, 0, 255])).collect();
+    let covers: Vec<_> = (0..8u8).map(|n| copied_px(80, 80, [n, 0, 0, 255])).collect();
     for cover in &covers {
         atlas.place(cover, [80.0, 80.0]).unwrap();
     }
-    let small = make_px(20, 20, [0, 9, 0, 255]);
+    let small = copied_px(20, 20, [0, 9, 0, 255]);
     let shelf = atlas.place(&small, [20.0, 20.0]).unwrap().page;
     assert!(atlas.pages[shelf].is_shelf() && shelf == 8, "the ninth page is the shared one");
     // Once one cover has been out of sight for long enough its page is free.
@@ -1050,9 +1056,48 @@ fn a_small_picture_goes_to_the_shared_shelf_past_a_free_page() {
     assert!(!atlas.has_slot(&covers[3], 0) && !atlas.pages[3].is_active());
 
     let bytes = atlas.heap_bytes();
-    let next = make_px(20, 20, [0, 0, 9, 255]);
+    let next = copied_px(20, 20, [0, 0, 9, 255]);
     assert_eq!(atlas.place(&next, [20.0, 20.0]).unwrap().page, shelf);
     assert!(!atlas.pages[3].is_active() && atlas.heap_bytes() < bytes + 4096);
+}
+
+/// A picture shown from its own bytes takes a page and no texels, so each one gets a page, however
+/// many there are, and the bounds on pages go by the others alone.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn every_borrowed_picture_has_a_page_of_its_own() {
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Cpu);
+    atlas.set_exact_pages(true);
+    let icons: Vec<_> = (0..40u8).map(|n| make_px(24, 24, [n, 10, 20, 255])).collect();
+    let place = |atlas: &mut ImageAtlas| -> Vec<usize> {
+        icons.iter().map(|icon| atlas.place(icon, [24.0, 24.0]).unwrap().page).collect()
+    };
+    for _ in 0..3 {
+        assert_eq!(place(&mut atlas), (0..40).collect::<Vec<_>>());
+        atlas.end_frame();
+    }
+    atlas.trim_unused();
+    assert_eq!(place(&mut atlas), (0..40).collect::<Vec<_>>());
+    assert!(atlas.pages.iter().enumerate().all(|(n, page)| page.data_capacity() == 0 && page.data()[0] == n as u8));
+    assert_eq!(atlas.active_non_standalone_pages(), 0);
+
+    // Others still find the first few pages theirs and share a shelf after that.
+    let others: Vec<_> = (0..10u8).map(|n| copied_px(20, 20, [0, n, 0, 255])).collect();
+    let pages: Vec<usize> = others.iter().map(|other| atlas.place(other, [20.0, 20.0]).unwrap().page).collect();
+    assert_eq!(pages, [40, 41, 42, 43, 44, 45, 46, 47, 48, 48]);
+    assert!(atlas.pages[47].width == 20 && atlas.pages[48].is_shelf());
+
+    // A picture that goes gives its page to the next one.
+    atlas.end_frame();
+    drop(icons);
+    for _ in 0..2 {
+        for other in &others { atlas.place(other, [20.0, 20.0]).unwrap(); }
+        atlas.end_frame();
+    }
+    assert!(atlas.pages[..40].iter().all(|page| !page.is_active()), "and nobody moves into the gap");
+    let next = make_px(30, 30, [1, 2, 3, 255]);
+    assert_eq!(atlas.place(&next, [30.0, 30.0]).unwrap().page, 0);
 }
 
 /// An exact page shows a picture's own bytes until the picture changes. From then on it keeps a
