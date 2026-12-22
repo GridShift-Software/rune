@@ -97,6 +97,18 @@ fn blend_quad_sse2(p: &mut [u8; 16], r: __m128, g: __m128, b: __m128, a: __m128)
     }
 }
 
+pub(super) fn over_covered_sse2(p: &mut [u8; 16], c: [f32; 4], cover: &[f32; 4], alpha: f32) {
+    // SAFETY: SSE2 is baseline on x86_64, and `cover` holds four floats.
+    unsafe {
+        let (cover, alpha) = (_mm_loadu_ps(cover.as_ptr()), _mm_set1_ps(alpha));
+        let r = _mm_mul_ps(_mm_mul_ps(_mm_set1_ps(c[0]), cover), alpha);
+        let g = _mm_mul_ps(_mm_mul_ps(_mm_set1_ps(c[1]), cover), alpha);
+        let b = _mm_mul_ps(_mm_mul_ps(_mm_set1_ps(c[2]), cover), alpha);
+        let a = _mm_mul_ps(_mm_mul_ps(_mm_set1_ps(c[3]), cover), alpha);
+        blend_quad_sse2(p, r, g, b, a);
+    }
+}
+
 pub(super) fn over_row_sse2(row: &mut [u8], px: [u8; 4]) {
     // SAFETY: SSE2 is baseline on x86_64; every chunk `p` is a 16-byte mutable array.
     unsafe {

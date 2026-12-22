@@ -86,6 +86,18 @@ pub(super) fn over_rgba(p: &mut [u8], c: [f32; 4]) {
     lanes::scalar::over_rgba_px(p, c);
 }
 
+/// Blends premultiplied RGBA `c`, by each pixel's `cover` and then by `alpha`, over four B, G, R, A
+/// pixels: `over_rgba` of each, byte for byte.
+#[inline]
+pub(super) fn over_covered(p: &mut [u8; 16], c: [f32; 4], cover: &[f32; 4], alpha: f32) {
+    #[cfg(target_arch = "x86_64")]
+    x86::over_covered_sse2(p, c, cover, alpha);
+    #[cfg(not(target_arch = "x86_64"))]
+    for (px, k) in p.as_chunks_mut::<4>().0.iter_mut().zip(cover) {
+        over_rgba(px, c.map(|v| v * k * alpha));
+    }
+}
+
 /// The B, G, R, A bytes an opaque premultiplied RGBA `c` (`c[3] == 1`) writes over any pixel.
 #[inline]
 pub(super) fn opaque(c: [f32; 4]) -> [u8; 4] {

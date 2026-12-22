@@ -4,6 +4,7 @@
 //! result rounded back to 8 bits after every instance. A layer drawn to its own target draws into
 //! a scratch tile holding what an `Rgba16Float` texel holds, composited at its end.
 
+mod box_edges;
 mod cutout;
 mod exec;
 mod fp16;
@@ -19,6 +20,7 @@ mod turn;
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
+use box_edges::BoxEdges;
 use glyph::Pow;
 use scratch::Scratch;
 use segments::{Occluder, Segment, centres, row_segments};
@@ -494,6 +496,7 @@ impl Painter<'_, '_> {
             let outline = Solid { edges, radii: i.radii, inset: 0.0 };
             (outline, outline.bent())
         });
+        let edges = if self.depth == 0 && !(dither && kind == Kind::Gradient) { BoxEdges::of(i, kind) } else { None };
         let segs = self.segments(r, solid, clip);
         for (y, seg) in row_segments(&segs, r[1]..r[3]) {
             if seg.vis.is_empty() { continue; }
@@ -517,7 +520,7 @@ impl Painter<'_, '_> {
             for (va, vb) in seg.vis.iter() {
                 let (va, vb) = (va.max(touched.0), vb.min(touched.1));
                 if vb <= va { continue; }
-                for x in va..ia.clamp(va, vb) { self.pixel(i, kind, clip, whole, row_alpha, x, y); }
+                self.edge_run(edges.as_ref(), c, i, kind, clip, whole, row_alpha, va..ia.clamp(va, vb), y);
                 if kind == Kind::Radial {
                     // A gradient's colour moves along the span; only its coverage is whole there.
                     for x in ia.max(va)..ib.min(vb) {
@@ -539,10 +542,28 @@ impl Painter<'_, '_> {
                 } else {
                     self.put_span(ia.max(va), ib.min(vb), y, span_c);
                 }
-                for x in ib.clamp(va, vb)..vb { self.pixel(i, kind, clip, whole, row_alpha, x, y); }
+                self.edge_run(edges.as_ref(), c, i, kind, clip, whole, row_alpha, ib.clamp(va, vb)..vb, y);
             }
         }
         self.segs = segs;
+    }
+
+    /// Pixels `xs` of row `y` beside a box's interior, `c` its colour on that row.
+    #[allow(clippy::too_many_arguments)]
+    #[inline]
+    fn edge_run(&mut self, edges: Option<&BoxEdges>, c: [f32; 4], i: &Instance, kind: Kind, clip: &Clip, whole: (f32, f32), row_alpha: f32, xs: std::ops::Range<u32>, y: u32) {
+        let mut alone = xs.start;
+        if let Some(edges) = edges && xs.start < xs.end {
+            // Where the clip is whole across x every pixel takes the row's alpha.
+            let (a, b) = centres(whole, xs.start, xs.end);
+            if a < b {
+                for x in xs.start..a { self.pixel(i, kind, clip, whole, row_alpha, x, y); }
+                let covered = edges.blend(self.surface.row(a, y, b - a), a, y as f32 + 0.5, c, row_alpha);
+                self.stats.shaded_px += u64::from(covered);
+                alone = b;
+            }
+        }
+        for x in alone..xs.end { self.pixel(i, kind, clip, whole, row_alpha, x, y); }
     }
 
     /// A `KIND_DASHED` border (`!(i.uv[3] > 0.5)`): skips the hollow interior strictly inside
