@@ -721,8 +721,8 @@ impl TextSystem {
     }
 
     /// Loads the installed families the slots left for later (`slots_deferred`) once `text` in
-    /// `family` has a character its loaded families lack. On this thread, though it takes
-    /// milliseconds: the text is about to be drawn, and a worker would leave it boxes for a frame.
+    /// `family` has a character its loaded families lack. On a worker where one is at hand: the
+    /// letters are left out until it is done, and no frame waits for the milliseconds it takes.
     pub(super) fn load_deferred_slots(
         &mut self,
         text: &str,
@@ -737,13 +737,13 @@ impl TextSystem {
         let (sans, mono) = self.families.clone();
         for (list, waits) in [sans, mono].iter().zip(deferred) {
             if waits {
-                self.load_installed_families(list, false, false);
+                self.load_installed_families(list, false);
             }
         }
     }
 
-    /// Loads the installed families `list` names, on a worker where one is at hand and `may_wait`.
-    pub(crate) fn load_installed_families(&mut self, list: &str, emoji_mode: bool, may_wait: bool) {
+    /// Loads the installed families `list` names, on a worker where one is at hand.
+    pub(crate) fn load_installed_families(&mut self, list: &str, emoji_mode: bool) {
         if !self.allows_system_fonts() || (!emoji_mode && self.installed_lists.contains(list)) { return; }
         #[cfg(test)]
         if !emoji_mode { self.installed_list_parses = self.installed_list_parses.saturating_add(1); }
@@ -765,7 +765,7 @@ impl TextSystem {
                 continue;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if may_wait && self.begin_async(None).is_some() {
+            if self.begin_async(None).is_some() {
                 self.fallbacks.async_load.enqueue(FallbackJob::InstalledFamily { name });
                 continue;
             }
@@ -819,7 +819,24 @@ mod tests {
         let known = super::super::installed_family_files("Segoe UI");
         let style = rune_core::tok::TextStyle::new(14.0, 400.0);
         ts.load_deferred_slots("\u{1200}", style.family, crate::fonts::locale::Attributes::default());
+        // Another test may have had it loaded already: then it is here without the worker.
+        if ts.leaves_out_missing_letters() {
+            assert!(ts.wait_async_fallbacks(std::time::Duration::from_secs(60)));
+            ts.follow_async_fallbacks();
+        }
         assert_eq!(ts.family_aliases.resolve_id(&ts.fonts, "Segoe UI").is_some(), !known.is_empty(), "no frame draws boxes for it");
+    }
+
+    #[test]
+    fn a_deferred_list_is_looked_for_by_the_worker() {
+        let mut ts = TextSystem::new_local(&[], ("Inter, RuneNonExistentDeferredProbe", "Inter"));
+        ts.set_async_fallback_waker(Some(Arc::new(|| {})));
+        let style = rune_core::tok::TextStyle::new(14.0, 400.0);
+        ts.load_deferred_slots("\u{1200}", style.family, crate::fonts::locale::Attributes::default());
+        assert!(ts.leaves_out_missing_letters(), "it is on its way, and a frame draws without it");
+        assert!(ts.wait_async_fallbacks(std::time::Duration::from_secs(60)));
+        ts.follow_async_fallbacks();
+        assert!(!ts.leaves_out_missing_letters());
     }
 
     #[test]

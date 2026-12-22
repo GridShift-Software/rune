@@ -506,13 +506,13 @@ impl TextSystem {
     /// name, so a slot or `Family::Named` can be any font on the system.
     #[doc(hidden)]
     pub fn load_installed(&mut self, list: &str) {
-        self.load_installed_families(list, false, true);
+        self.load_installed_families(list, false);
     }
 
     /// Loads any installed system font families named by `list` (as configured by
     /// [`Self::set_emoji_family`]) that are not yet registered in this collection.
     pub(crate) fn load_installed_emoji(&mut self, list: &str) {
-        self.load_installed_families(list, true, true);
+        self.load_installed_families(list, true);
     }
 
     /// The installed `Family::SystemMono` families, loading them the first time.
