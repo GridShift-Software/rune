@@ -234,7 +234,7 @@ impl ImagePage {
         Self {
             width,
             height,
-            data,
+            data: super::Texels::Own(data),
             dirty: None,
             shelves,
             active: true,

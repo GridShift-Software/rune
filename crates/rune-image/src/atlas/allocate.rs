@@ -9,6 +9,7 @@ use super::{
     Backing, IMAGE_ATLAS_MAX_BYTES, IMAGE_ATLAS_MAX_PAGES, IMAGE_ATLAS_MAX_SLOTS,
     IMAGE_ATLAS_MAX_STANDALONE_PAGES, IMAGE_ATLAS_SIZE, ImageAtlas, ImagePage, max_side,
 };
+use crate::pixels::FrameData;
 use crate::slots::SlotKey;
 
 /// Pages a CPU-drawn atlas may give to one image each before it packs images onto shelves.
@@ -223,8 +224,8 @@ impl ImageAtlas {
             && (w.max(h) > SMALL_SIDE || !self.has_active_shelf_page(None))
     }
 
-    fn allocate_exact(&mut self, w: u32, h: u32) -> Option<(usize, u32, u32, bool)> {
-        let mut page = ImagePage::new_exact(w, h);
+    fn allocate_exact(&mut self, w: u32, h: u32, picture: Option<&FrameData>) -> Option<(usize, u32, u32, bool)> {
+        let mut page = ImagePage::new_exact(w, h, picture);
         let (x, y, disjoint) = page.allocate(w, h)?;
         let at = match self.pages.iter().position(|page| !page.is_active()) {
             Some(free) => {
@@ -242,9 +243,10 @@ impl ImageAtlas {
         Some((at, x, y, disjoint))
     }
 
-    pub(super) fn allocate(&mut self, w: u32, h: u32) -> (usize, u32, u32, bool) {
+    /// `picture` is what the slot will show, when it is one whole picture as the app gave it.
+    pub(super) fn allocate(&mut self, w: u32, h: u32, picture: Option<&FrameData>) -> (usize, u32, u32, bool) {
         if self.wants_exact_page(w, h)
-            && let Some(placed) = self.allocate_exact(w, h)
+            && let Some(placed) = self.allocate_exact(w, h, picture)
         {
             return placed;
         }

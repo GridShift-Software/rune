@@ -8,9 +8,10 @@
 //!   trailing empty bands pop, shrinking `used_rows` so bottom rows can be reclaimed at rest or
 //!   under memory pressure without moving any live slot.
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::pixels::{IMAGE_ATLAS_SIZE, IMAGE_PAGE_START_ROWS};
+use crate::pixels::{FrameData, IMAGE_ATLAS_SIZE, IMAGE_PAGE_START_ROWS};
 
 /// Process-wide allocator for unique non-zero [`ImagePage`] identities (`0` means wrapped/untracked).
 static NEXT_PAGE_ID: AtomicU64 = AtomicU64::new(1);
@@ -42,6 +43,18 @@ pub use tail::{SharedTailPageRef, TailPageMeta, TailShelfAllocator, tail_page_di
 /// to whole-frame image damage.
 const MAX_PAGE_DIRTY_RECTS: usize = 64;
 
+/// A page's CPU texels.
+enum Texels {
+    Own(Vec<u8>),
+    /// On an exact page: the bytes of the one picture it shows, held by the picture too. The first
+    /// write to the page makes a copy of its own.
+    Picture(FrameData),
+}
+
+impl Default for Texels {
+    fn default() -> Self { Self::Own(Vec::new()) }
+}
+
 /// One stable shelf page, fixed tail page, or an exact-size standalone page for a large image.
 pub struct ImagePage {
     pub width: u32,
@@ -49,7 +62,7 @@ pub struct ImagePage {
     /// Optional CPU-side RGBA8 shadow buffer (empty in GPU-backed mode once uploaded).
     /// Private so callers cannot mutate texels without advancing `content_gen`; use
     /// [`Self::data`] for read-only access or [`Self::data_mut`] for mutable access.
-    data: Vec<u8>,
+    data: Texels,
     /// Rows `[y0, y1)` changed since the last upload.
     pub dirty: Option<(u32, u32)>,
     pub(crate) shelves: Shelves,
@@ -130,7 +143,21 @@ impl ImagePage {
     /// Read-only view of the CPU-side RGBA8 shadow buffer (empty in GPU-backed mode once uploaded).
     #[inline]
     pub fn data(&self) -> &[u8] {
-        &self.data
+        match &self.data {
+            Texels::Own(data) => data,
+            Texels::Picture(picture) => picture.slice(0, 0, self.width, self.height).unwrap_or_default(),
+        }
+    }
+
+    /// This page's own texels, copied from the picture it showed until now.
+    fn own_data(&mut self) -> &mut Vec<u8> {
+        if let Texels::Picture(_) = self.data {
+            self.data = Texels::Own(self.data().to_vec());
+        }
+        match &mut self.data {
+            Texels::Own(data) => data,
+            Texels::Picture(_) => unreachable!("copied above"),
+        }
     }
 
     /// Mutable access to the CPU-side RGBA8 shadow buffer.
@@ -139,13 +166,16 @@ impl ImagePage {
     #[inline]
     pub fn data_mut(&mut self) -> &mut Vec<u8> {
         self.bump_content_gen();
-        &mut self.data
+        self.own_data()
     }
 
     /// Allocated capacity in bytes of the CPU-side RGBA8 shadow buffer.
     #[inline]
     pub fn data_capacity(&self) -> usize {
-        self.data.capacity()
+        match &self.data {
+            Texels::Own(data) => data.capacity(),
+            Texels::Picture(_) => 0,
+        }
     }
 
     /// Whether this page currently holds a live allocation (distinct from `data().is_empty()`, which
@@ -242,7 +272,7 @@ impl ImagePage {
 
     /// CPU heap bytes currently retained in `self.data`.
     pub fn cpu_bytes(&self) -> usize {
-        self.data.len()
+        self.data().len()
     }
 
     /// Total CPU heap bytes owned by this page (`data`, shelf tables, pending queue, and dirty
@@ -258,8 +288,7 @@ impl ImagePage {
             .deferred_gpu_only_releases
             .capacity()
             .saturating_mul(std::mem::size_of::<DeferredGpuOnlyRelease>());
-        self.data
-            .capacity()
+        self.data_capacity()
             .saturating_add(self.shelves.heap_bytes())
             .saturating_add(pending_vec)
             .saturating_add(pending_patches)
@@ -313,10 +342,36 @@ impl ImagePage {
     }
 
     /// A CPU-backed page of exactly one `w × h` image, as an image wider than a shelf gets.
-    /// `w` must differ from `IMAGE_ATLAS_SIZE`, which marks a shelf page.
-    pub(crate) fn new_exact(w: u32, h: u32) -> Self {
+    /// `w` must differ from `IMAGE_ATLAS_SIZE`, which marks a shelf page. `picture`, when its bytes
+    /// are the image's, is shown as it lies in memory rather than copied.
+    pub(crate) fn new_exact(w: u32, h: u32, picture: Option<&FrameData>) -> Self {
         debug_assert_ne!(w, IMAGE_ATLAS_SIZE);
-        Self::with_size((w, h), true)
+        let whole = |picture: &&FrameData| {
+            matches!(picture, FrameData::Rgba(..) | FrameData::SharedRgba(..)) && picture.slice(0, 0, w, h).is_some()
+        };
+        let picture = picture.filter(whole);
+        let mut page = Self::with_size((w, h), picture.is_none());
+        if let Some(picture) = picture {
+            page.data = Texels::Picture(picture.clone());
+        }
+        page
+    }
+
+    /// Whether the texels of this page are `picture`'s own bytes.
+    pub(crate) fn shows(&self, picture: &FrameData) -> bool {
+        match (&self.data, picture) {
+            (Texels::Picture(FrameData::Rgba(shown, _)), FrameData::Rgba(rgba, _)) => Arc::ptr_eq(shown, rgba),
+            (Texels::Picture(FrameData::SharedRgba(shown, _)), FrameData::SharedRgba(rgba, _)) => Arc::ptr_eq(shown, rgba),
+            _ => false,
+        }
+    }
+
+    /// Marks the whole of a page that [`Self::shows`] its picture as written.
+    pub(crate) fn note_shown(&mut self) {
+        let whole = [0, 0, self.width, self.height];
+        self.record_dirty_rect(whole, whole);
+        self.mark_dirty_rows(0, self.height);
+        self.bump_content_gen();
     }
 
     fn with_size((width, height): (u32, u32), retain_cpu: bool) -> Self {
@@ -324,7 +379,7 @@ impl ImagePage {
         Self {
             width,
             height,
-            data: if retain_cpu { vec![0; width as usize * height as usize * 4] } else { Vec::new() },
+            data: if retain_cpu { Texels::Own(vec![0; width as usize * height as usize * 4]) } else { Texels::default() },
             dirty: None,
             shelves: Shelves::default(),
             active: true,
@@ -363,7 +418,7 @@ impl ImagePage {
         Self {
             width: w,
             height: h,
-            data: Vec::new(),
+            data: Texels::default(),
             dirty: Some((0, h)),
             shelves,
             active: true,
@@ -405,7 +460,7 @@ impl ImagePage {
         Self {
             width: w,
             height: h,
-            data: Vec::new(),
+            data: Texels::default(),
             dirty: (!pre_uploaded).then_some((0, h)),
             shelves,
             active: true,
@@ -435,7 +490,7 @@ impl ImagePage {
     }
 
     pub(crate) fn drop_cpu_data(&mut self) {
-        self.data = Vec::new();
+        self.data = Texels::default();
         self.bump_content_gen();
     }
 
@@ -479,10 +534,11 @@ impl ImagePage {
         let dst_row = (self.width * 4) as usize;
         let src_row = (src_w * 4) as usize;
         let copy_bytes = (rw * 4) as usize;
+        let data = self.own_data();
         for line in 0..rh as usize {
             let dst = ((slot_y + ry) as usize + line) * dst_row + (slot_x + rx) as usize * 4;
             let src = (ry as usize + line) * src_row + rx as usize * 4;
-            self.data[dst..dst + copy_bytes].copy_from_slice(&bytes[src..src + copy_bytes]);
+            data[dst..dst + copy_bytes].copy_from_slice(&bytes[src..src + copy_bytes]);
             on_copy_row(ry as usize + line);
         }
         self.record_dirty_rect([slot_x + rx, slot_y + ry, rw, rh], slot);
@@ -608,7 +664,7 @@ impl ImagePage {
         self.dirty_rects = Vec::new();
         self.dirty_overflow = false;
         let _ = self.shrink_state.step(ShelfShrinkEvent::Reset);
-        self.data = Vec::new();
+        self.data = Texels::default();
         self.block = None;
         self.standalone = None;
         self.tail = None;
@@ -639,25 +695,27 @@ impl ImagePage {
     /// Shifts CPU pixel rows in place for vertically compacted bands `(old_y, new_y, h)` (sorted
     /// by ascending `old_y` with `new_y < old_y`).
     pub(crate) fn shift_cpu_bands(&mut self, shifts: &[(u32, u32, u32)]) {
-        if self.data.is_empty() || shifts.is_empty() {
+        if self.data().is_empty() || shifts.is_empty() {
             return;
         }
         let row_bytes = self.width as usize * 4;
+        let data = self.own_data();
         for &(old_y, new_y, h) in shifts {
             let src_start = old_y as usize * row_bytes;
             let src_end = (old_y + h) as usize * row_bytes;
             let dst_start = new_y as usize * row_bytes;
-            if src_end <= self.data.len() && dst_start < src_start {
-                self.data.copy_within(src_start..src_end, dst_start);
+            if src_end <= data.len() && dst_start < src_start {
+                data.copy_within(src_start..src_end, dst_start);
             }
         }
     }
 
     /// Rebuilds `self.data` at `target_h` rows by copying each live slot from `old` to `new`.
     pub(crate) fn repack_cpu_slots(&mut self, target_h: u32, placements: &[([u32; 4], [u32; 4])]) {
-        if self.data.is_empty() {
+        if self.data().is_empty() {
             return;
         }
+        let data = self.data();
         let stride = self.width as usize * 4;
         let mut out = vec![0u8; stride.saturating_mul(target_h as usize)];
         for &([ox, oy, w, h], [nx, ny, _, _]) in placements {
@@ -665,12 +723,12 @@ impl ImagePage {
             for line in 0..h as usize {
                 let src = (oy as usize + line) * stride + ox as usize * 4;
                 let dst = (ny as usize + line) * stride + nx as usize * 4;
-                if src + copy_bytes <= self.data.len() && dst + copy_bytes <= out.len() {
-                    out[dst..dst + copy_bytes].copy_from_slice(&self.data[src..src + copy_bytes]);
+                if src + copy_bytes <= data.len() && dst + copy_bytes <= out.len() {
+                    out[dst..dst + copy_bytes].copy_from_slice(&data[src..src + copy_bytes]);
                 }
             }
         }
-        self.data = out;
+        self.data = Texels::Own(out);
     }
 
     /// Remaps queued GPU writes and deferred `gpu_only` release records after vertical band compaction.
@@ -720,9 +778,11 @@ impl ImagePage {
     fn shrink_to_rows(&mut self, target_h: u32) {
         if !self.active || !self.is_shelf() || target_h >= self.height { return; }
         self.height = target_h;
-        if !self.data.is_empty() {
-            self.data.truncate(self.width as usize * self.height as usize * 4);
-            self.data.shrink_to_fit();
+        if !self.data().is_empty() {
+            let bytes = self.width as usize * self.height as usize * 4;
+            let data = self.own_data();
+            data.truncate(bytes);
+            data.shrink_to_fit();
         }
         self.shelves.reset_virgin_after_recreate();
         self.full_upload = true;
@@ -765,7 +825,8 @@ impl ImagePage {
 
     pub(crate) fn allocate_below(&mut self, w: u32, h: u32, max_y: u32) -> Option<(u32, u32, bool)> {
         if !self.active || !self.is_shelf() { return None; }
-        self.shelves.alloc_shelf_below_checked(w, h, max_y, self.data.is_empty())
+        let gpu_backed = self.data().is_empty();
+        self.shelves.alloc_shelf_below_checked(w, h, max_y, gpu_backed)
     }
 
     pub(crate) fn allocate(&mut self, w: u32, h: u32) -> Option<(u32, u32, bool)> {
@@ -773,11 +834,13 @@ impl ImagePage {
         if !self.is_shelf() {
             return self.shelves.alloc_standalone_checked(self.width, self.height, w, h);
         }
-        let at = self.shelves.alloc_shelf_checked(w, h, self.data.is_empty())?;
+        let gpu_backed = self.data().is_empty();
+        let at = self.shelves.alloc_shelf_checked(w, h, gpu_backed)?;
         if self.shelves.used_rows() > self.height {
             self.height = Self::rounded_rows(self.shelves.used_rows());
-            if !self.data.is_empty() {
-                self.data.resize(self.width as usize * self.height as usize * 4, 0);
+            if !gpu_backed {
+                let bytes = self.width as usize * self.height as usize * 4;
+                self.own_data().resize(bytes, 0);
             }
             self.resized = true;
             self.gpu_uploaded = false;

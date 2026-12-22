@@ -699,7 +699,7 @@ impl ImageAtlas {
             }
         }
         if !self.slots.contains_key(&key) {
-            let (page, x, y, disjoint) = self.allocate(w, h);
+            let (page, x, y, disjoint) = self.allocate(w, h, (level == 0 && shown == 0).then_some(&data));
             alloc_disjoint = disjoint;
             self.insert_indexed_slot(key, Slot {
                 page, x, y, w, h, generation: 0, gpu_alloc_id: 0, upload_rev: 0, frame: 0,
@@ -731,6 +731,8 @@ impl ImageAtlas {
                 };
                 if let Some(rects) = partial {
                     for r in rects { page.copy_subrect_cpu(slot_rect, r, bytes, &mut on_copy_row); }
+                } else if page.shows(&data) {
+                    page.note_shown();
                 } else {
                     page.copy_subrect_cpu(slot_rect, [0, 0, w, h], bytes, &mut on_copy_row);
                 }

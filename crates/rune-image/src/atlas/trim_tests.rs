@@ -1023,3 +1023,47 @@ fn exact_pages_hold_an_image_and_nothing_else() {
     let again = atlas.place(&next, [100.0, 80.0]).unwrap();
     assert_eq!((atlas.pages[again.page].width, atlas.pages[again.page].height), (100, 80));
 }
+
+/// An exact page shows a picture's own bytes until the picture changes. From then on it keeps a
+/// copy, so a producer goes on reusing its buffers and patching them in place.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn an_exact_page_borrows_a_picture_until_it_changes() {
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Cpu);
+    atlas.set_exact_pages(true);
+    let size = [90.0, 70.0];
+    let bytes_of = |pixels: &Pixels| pixels.with_rgba(|_, _, rgba| rgba.as_ptr()).unwrap();
+    let cover = make_px(90, 70, [200, 40, 80, 255]);
+    let page = atlas.place(&cover, size).unwrap().page;
+    assert_eq!(atlas.pages[page].data().as_ptr(), bytes_of(&cover), "shown as it lies in memory");
+    assert_eq!((atlas.pages[page].data_capacity(), atlas.pages[page].cpu_bytes()), (0, 90 * 70 * 4));
+    assert_eq!(atlas.pages[page].dirty, Some((0, 70)));
+    let shown = atlas.pages[page].content_gen();
+    atlas.end_frame();
+
+    // The app lets go of the picture: the page keeps the bytes it shows, as it kept its copy.
+    let shared: Arc<[u8]> = vec![7u8; 60 * 66 * 4].into();
+    let loose = Pixels::from_shared(60, 66, shared.clone());
+    let loose_page = atlas.place(&loose, [60.0, 66.0]).unwrap().page;
+    assert_eq!(atlas.pages[loose_page].data().as_ptr(), shared.as_ptr());
+    drop((loose, shared));
+    assert!(atlas.pages[loose_page].data().iter().all(|&v| v == 7));
+
+    // A patch lands in the picture and in the page, each in its own bytes.
+    let patched = [1u8, 2, 3, 255].repeat(90 * 70);
+    cover.update_rects(90, 70, &patched, &[[10, 20, 4, 2]]);
+    atlas.place(&cover, size).unwrap();
+    let own = atlas.pages[page].data().as_ptr();
+    assert_ne!(own, bytes_of(&cover));
+    assert!(atlas.pages[page].content_gen() > shown);
+    let texel = |atlas: &ImageAtlas, x: usize, y: usize| atlas.pages[page].data()[(y * 90 + x) * 4];
+    assert_eq!((texel(&atlas, 9, 20), texel(&atlas, 10, 20), texel(&atlas, 13, 21), texel(&atlas, 14, 21)), (200, 1, 1, 200));
+
+    // Nothing but the picture holds its buffer now, so the next frame gives it back for reuse.
+    let next = cover.replace(90, 70, vec![9; 90 * 70 * 4]);
+    assert_eq!(next.len(), 90 * 70 * 4);
+    atlas.place(&cover, size).unwrap();
+    assert_eq!(atlas.pages[page].data().as_ptr(), own, "written into the copy it has");
+    assert!(atlas.pages[page].data().iter().all(|&v| v == 9));
+}
