@@ -139,13 +139,13 @@ struct BarState {
     commands: CommandTable,
     accelerators: Vec<AcceleratorEntry>,
     sink: Option<Sink>,
-    modal_turns: Option<crate::popup_menu::Turns>,
+    modal_turns: Option<crate::platform::win32::modal_turns::ModalTurns>,
     destroyed: bool,
 }
 
 struct ModalTurnsState {
     hwnd: HWND,
-    modal_turns: Option<crate::popup_menu::Turns>,
+    modal_turns: Option<crate::platform::win32::modal_turns::ModalTurns>,
     destroyed: bool,
 }
 
@@ -156,7 +156,7 @@ impl Win32MenuHook for ModalTurnsHook {
         if !is_track_popup_menu {
             let mut s = self.0.borrow_mut();
             if s.modal_turns.is_none() {
-                s.modal_turns = Some(crate::popup_menu::turns(hwnd as HWND));
+                s.modal_turns = Some(crate::platform::win32::modal_turns::modal_turns(hwnd));
             }
         }
     }
@@ -233,7 +233,7 @@ impl Win32MenuHook for BarHook {
         if !is_track_popup_menu {
             let mut s = self.0.borrow_mut();
             if s.modal_turns.is_none() {
-                s.modal_turns = Some(crate::popup_menu::turns(hwnd as HWND));
+                s.modal_turns = Some(crate::platform::win32::modal_turns::modal_turns(hwnd));
             }
         }
     }

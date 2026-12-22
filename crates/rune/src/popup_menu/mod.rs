@@ -52,21 +52,18 @@ mod win32;
 #[cfg(all(feature = "desktop-shell", target_os = "windows"))]
 use win32 as host;
 #[cfg(all(feature = "desktop-shell", target_os = "windows"))]
-pub(crate) use win32::{Turns, enter_menu_loop, layout, turns};
+pub(crate) use win32::{enter_menu_loop, layout};
 #[cfg(all(not(feature = "desktop-shell"), target_os = "windows"))]
 #[allow(dead_code)]
 mod win32 {
     pub(crate) struct MenuLoopGuard;
-    pub(crate) struct Turns;
     #[inline(always)]
     pub(crate) fn enter_menu_loop() -> Option<MenuLoopGuard> { Some(MenuLoopGuard) }
-    #[inline(always)]
-    pub(crate) fn turns(_: rune_win32::Win32::Foundation::HWND) -> Turns { Turns }
     #[inline(always)]
     pub(crate) fn layout() -> rune_win32::Win32::UI::WindowsAndMessaging::TRACK_POPUP_MENU_FLAGS { 0 }
 }
 #[cfg(all(not(feature = "desktop-shell"), target_os = "windows"))]
-pub(crate) use win32::{Turns, enter_menu_loop, layout, turns};
+pub(crate) use win32::{enter_menu_loop, layout};
 
 /// Platforms without native menus: nothing opens, so every request answers `None` at once.
 #[cfg(not(all(feature = "desktop-shell", any(target_os = "macos", target_os = "windows"))))]
@@ -151,6 +148,8 @@ pub(crate) fn popup_menu_hook_registered() -> bool {
 /// system titlebar menus and native menu bars).
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) fn start(turn: Waker) {
+    #[cfg(target_os = "windows")]
+    crate::platform::win32::modal_turns::start(turn.clone());
     *crate::sync::lock_unpoisoned(&PENDING_TURN) = Some(turn.clone());
     if let Some(h) = popup_menu_hooks() { (h.start)(turn); }
 }
@@ -564,11 +563,6 @@ impl Presenter {
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 impl Drop for Presenter {
     fn drop(&mut self) { self.stop(); }
-}
-
-#[cfg(all(feature = "desktop-shell", target_os = "windows"))]
-pub(super) fn pending_turn() -> Option<Waker> {
-    crate::sync::lock_unpoisoned(&PENDING_TURN).clone()
 }
 
 // TODO(rune-objc): remove bridge once platform::macos migrates

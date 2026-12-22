@@ -455,6 +455,8 @@ pub use platform::web;
 /// only this process's threads.
 #[cfg(target_os = "windows")]
 pub use platform::win32::raise_threads;
+#[cfg(target_os = "windows")]
+pub use platform::win32::modal_turns::{ModalTurns, modal_turns};
 #[cfg(any(feature = "devtools", test))]
 pub use playground::{Play, Playground, Stage, Step, Story};
 #[cfg(not(any(feature = "devtools", all(debug_assertions, feature = "json"), test)))]

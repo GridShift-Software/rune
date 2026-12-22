@@ -2,9 +2,8 @@
 //! inside a winit handler, that loop would hold every Rune frame: winit buffers the events it
 //! dispatches while its handler is busy. So the menu opens from a message posted to the window,
 //! which winit's loop dispatches after the handler returns. While the menu tracks, its loop
-//! hands the window's paints and wakes to winit as usual, so Rune keeps drawing. winit's own
-//! idle turn (`AboutToWait`, resting timers) runs only between its message loops, so a timer
-//! asks for that turn while the menu tracks (`start`).
+//! hands the window's paints and wakes to winit as usual, so Rune keeps drawing. A timer asks for
+//! winit's idle turn meanwhile (`modal_turns`).
 //!
 //! The menu drops down below an element anchor and opens with its top-left corner at a point,
 //! as Windows menus do. A plain Win32 menu can't put an item under the pointer or take a
@@ -14,15 +13,15 @@
 
 #![allow(unsafe_code)]
 
-use std::{cell::{Cell, RefCell}, rc::Rc, sync::{Arc, atomic::{AtomicUsize, Ordering}}};
+use std::{cell::Cell, rc::Rc, sync::Arc};
 
 use rune_win32::Win32::Foundation::{HWND, POINT, RECT};
 use rune_win32::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use rune_win32::Win32::UI::HiDpi::GetDpiForWindow;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, EndMenu, GetClientRect, GetCursorPos, GetForegroundWindow,
-    IsWindow, IsWindowVisible, KillTimer, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
-    SetForegroundWindow, SetTimer, TPM_LAYOUTRTL, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+    IsWindow, IsWindowVisible, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, PostMessageW,
+    SetForegroundWindow, TPM_LAYOUTRTL, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
     TPM_RIGHTALIGN, TPM_RIGHTBUTTON, TPM_TOPALIGN, TPM_VERTICAL, TPMPARAMS, TRACK_POPUP_MENU_FLAGS, TrackPopupMenuEx,
     WM_NULL, WindowFromPoint,
 };
@@ -30,6 +29,7 @@ use winit::platform::windows::WindowExtWindows;
 use winit::window::Window;
 
 use super::{PopupEntry, PopupMenu, Session, Show};
+use crate::platform::win32::modal_turns::modal_turns;
 use crate::runtime::Waker;
 pub(crate) use crate::native_menu::win32::{OwnedMenu, format_item_label_with_access_key, format_title_with_access_key, wide};
 
@@ -39,12 +39,7 @@ pub(super) const SUPPORTED: bool = true;
 /// thread tracks) only ends this one.
 pub(super) type Tracking = HWND;
 
-/// The timer asking for the event loop's idle turn while a menu tracks, about once a frame.
-/// Each active `Turns` gets its own timer id so nested modal loops never cancel each other's timer.
-static NEXT_TIMER: AtomicUsize = AtomicUsize::new(0x5255_4e50);
-const TURN_MS: u32 = 16;
-
-/// Whether this thread is currently inside a Win32 modal menu loop or turn timer trampoline.
+/// Whether this thread is currently inside a Win32 modal menu loop.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum ModalPhase {
     #[default]
@@ -53,8 +48,6 @@ enum ModalPhase {
 }
 
 thread_local! {
-    static TURN: RefCell<Option<Waker>> = const { RefCell::new(None) };
-    static IN_TURN: Cell<ModalPhase> = const { Cell::new(ModalPhase::Idle) };
     static IN_MENU: Cell<ModalPhase> = const { Cell::new(ModalPhase::Idle) };
 }
 
@@ -77,14 +70,6 @@ pub(crate) fn enter_menu_loop() -> Option<MenuLoopGuard> {
         phase.set(ModalPhase::Active);
         Some(MenuLoopGuard)
     })
-}
-
-struct TurnGuard;
-
-impl Drop for TurnGuard {
-    fn drop(&mut self) {
-        IN_TURN.with(|phase| phase.set(ModalPhase::Idle));
-    }
 }
 
 /// A menu handed over and waiting for its posted message.
@@ -127,54 +112,9 @@ pub(super) fn stop(_: Tracking) {
 }
 
 /// The event loop starts on this thread: menus follow the system's app mode until a window
-/// says what it draws, and ask for `turn` while they track.
-pub(super) fn start(turn: Waker) {
+/// says what it draws.
+pub(super) fn start(_: Waker) {
     crate::platform::win32::dark_mode::follow_system();
-    TURN.with(|t| *t.borrow_mut() = Some(turn));
-}
-
-unsafe extern "system" fn turn(_: HWND, _: u32, _: usize, _: u32) {
-    let entered = IN_TURN.with(|phase| {
-        if phase.get() != ModalPhase::Idle {
-            return false;
-        }
-        phase.set(ModalPhase::Active);
-        true
-    });
-    if !entered {
-        return;
-    }
-    let _guard = TurnGuard;
-    // Clone before invoking so the `RefCell` borrow is released before user code runs.
-    let waker = TURN.with(|t| t.borrow().clone()).or_else(super::pending_turn);
-    if let Some(waker) = waker {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| waker())).ok();
-    }
-}
-
-/// Asks for the event loop's idle turn about once a frame while a modal loop over `hwnd` runs
-/// (a menu's), until it drops.
-pub(crate) struct Turns {
-    hwnd: HWND,
-    id: usize,
-    armed: bool,
-}
-
-pub(crate) fn turns(hwnd: HWND) -> Turns {
-    let id = NEXT_TIMER.fetch_add(1, Ordering::Relaxed);
-    // SAFETY: a timer on this thread's live window, killed when the guard drops.
-    let armed = unsafe { IsWindow(hwnd) != 0 && SetTimer(hwnd, id, TURN_MS, Some(turn)) != 0 };
-    Turns { hwnd, id, armed }
-}
-
-impl Drop for Turns {
-    fn drop(&mut self) {
-        // SAFETY: `IsWindow` safely validates `self.hwnd` on this thread before killing the timer.
-        if self.armed && unsafe { IsWindow(self.hwnd) != 0 } {
-            // SAFETY: `self.hwnd` was just confirmed live and `self.id` is the timer `turns` armed on it.
-            unsafe { KillTimer(self.hwnd, self.id) };
-        }
-    }
 }
 
 /// Shows the menu over `hwnd` until it closes. The picked item's id, or `None` when it was
@@ -199,7 +139,7 @@ fn track(hwnd: HWND, pending: &Pending, pointer: &mut Option<(f32, f32)>) -> Opt
         let flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_TOPALIGN | layout()
             | if params.is_some() { TPM_VERTICAL } else { 0 };
         let params_ptr = params.as_ref().map_or(std::ptr::null(), |p| p as *const TPMPARAMS);
-        let turns = turns(hwnd);
+        let turns = modal_turns(hwnd as isize);
         pending.session.tracking(Some(hwnd));
         let command = TrackPopupMenuEx(menu.0, flags, x, y, hwnd, params_ptr);
         pending.session.tracking(None);

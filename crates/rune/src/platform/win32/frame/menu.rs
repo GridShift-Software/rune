@@ -54,7 +54,7 @@ pub(super) fn track_window_menu(hwnd: HWND, x: i32, y: i32) {
     let Some(_modal) = crate::popup_menu::enter_menu_loop() else { return };
     // SAFETY: `IsWindow` safely validates whether `hwnd` still refers to a live window.
     if unsafe { IsWindow(hwnd) == 0 } { return; }
-    let _turns = crate::popup_menu::turns(hwnd);
+    let _turns = super::super::modal_turns::modal_turns(hwnd as isize);
     // SAFETY: Win32 calls on a live window this thread owns and its own system menu.
     unsafe {
         let menu = GetSystemMenu(hwnd, 0);

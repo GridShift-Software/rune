@@ -23,6 +23,7 @@ pub(crate) mod input_pane;
 pub(crate) mod jump_list;
 pub(crate) mod layered;
 mod minmaxinfo;
+pub(crate) mod modal_turns;
 mod nccalcsize;
 pub(crate) mod occlusion;
 pub(crate) mod opacity;
