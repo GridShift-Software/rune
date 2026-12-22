@@ -337,18 +337,22 @@ fn draws(writing: &Writing, name: &str) -> Option<usize> {
 }
 
 /// `names` reordered for `writing`: its families first, in its order of preference, then
-/// the rest as they were.
-fn order(names: &[Option<String>], writing: &Writing) -> Vec<usize> {
-    let mut preferred: Vec<(usize, usize)> = names
+/// the rest as they were. With `ui`, a family gives way to its UI sibling, which Windows keeps
+/// behind it in the same file (`TextSystem::set_ui_fallback_faces`).
+fn order(names: &[Option<String>], writing: &Writing, ui: bool) -> Vec<usize> {
+    let mut preferred: Vec<(usize, bool, usize)> = names
         .iter()
         .enumerate()
-        .filter_map(|(i, name)| Some((draws(writing, name.as_deref()?)?, i)))
+        .filter_map(|(i, name)| {
+            let name = name.as_deref()?;
+            Some((draws(writing, name)?, ui && !name.ends_with(" UI"), i))
+        })
         .collect();
     // Each index `i` is unique, so the pair order is total: unstable is exact.
     preferred.sort_unstable();
     let mut taken = vec![false; names.len()];
     let mut out: Vec<usize> = Vec::with_capacity(names.len());
-    out.extend(preferred.into_iter().map(|(_, i)| {
+    out.extend(preferred.into_iter().map(|(_, _, i)| {
         taken[i] = true;
         i
     }));
@@ -360,9 +364,9 @@ fn order(names: &[Option<String>], writing: &Writing) -> Vec<usize> {
 /// Sets `fallbacks` (every CJK font, in load order) as each CJK script's, ordered for the
 /// writing each script and language implies: Han by language (Simplified Chinese when none),
 /// kana for Japanese, Hangul for Korean, Bopomofo for Traditional Chinese.
-pub(super) fn register(collection: &mut Collection, fallbacks: &[FamilyId]) {
+pub(super) fn register(collection: &mut Collection, fallbacks: &[FamilyId], ui: bool) {
     let names: Vec<Option<String>> = fallbacks.iter().map(|id| collection.family_name(*id).map(|s| s.to_string())).collect();
-    let ordered = |writing: &Writing| order(&names, writing).into_iter().map(|i| fallbacks[i]).collect::<Vec<_>>();
+    let ordered = |writing: &Writing| order(&names, writing, ui).into_iter().map(|i| fallbacks[i]).collect::<Vec<_>>();
     let mut add = |script: &[u8; 4], locale: Option<&str>, writing: &Writing| {
         let locale = locale.and_then(|tag| Language::parse(tag).ok());
         collection.set_fallbacks(FallbackKey::new(Script::from_bytes(*script), locale.as_ref()), ordered(writing));

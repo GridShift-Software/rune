@@ -148,7 +148,7 @@ pub(in crate::fonts) fn register_system_cjk_ids(
         }
     }
     if all.len() > before {
-        language::register(collection, all);
+        language::register(collection, all, false);
     }
 }
 
@@ -211,11 +211,41 @@ impl TextSystem {
                 }
             }
             if global.len() > before {
-                language::register(&mut self.fonts, &global);
+                language::register(&mut self.fonts, &global, self.ui_faces);
             }
         } else {
-            language::register(&mut self.fonts, ids);
+            language::register(&mut self.fonts, ids, self.ui_faces);
         }
+    }
+
+    /// [`Self::set_ui_fallback_faces`] without touching measurement state, for [`crate::measure`]'s
+    /// own text system.
+    pub(crate) fn apply_ui_faces(&mut self, on: bool) -> bool {
+        if self.ui_faces == on {
+            return false;
+        }
+        self.ui_faces = on;
+        let ids = match self.shared_fonts.as_ref() {
+            Some(shared) => shared.cjk_fallbacks.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            None => self.fallbacks.cjk_families.clone(),
+        };
+        if !ids.is_empty() {
+            language::register(&mut self.fonts, &ids, on);
+            self.drop_shaped();
+        }
+        true
+    }
+
+    /// Whether Chinese and Japanese text falls back to the UI sibling of its family on Windows, Yu
+    /// Gothic UI, Microsoft YaHei UI or Microsoft JhengHei UI, as DirectWrite's own fallback does.
+    /// Off unless told otherwise. [`crate::measure`] follows. A YaHei that is loaded already keeps
+    /// its face. Returns whether that changed anything.
+    #[doc(hidden)]
+    pub fn set_ui_fallback_faces(&mut self, on: bool) -> bool {
+        if !self.isolated {
+            crate::measure::note_ui_faces(on);
+        }
+        self.apply_ui_faces(on)
     }
 
     /// Appends deduplicated fallback families for `script` (plus `Latn` for Arabic/Hebrew common

@@ -377,6 +377,8 @@ impl TextSystem {
     pub fn set_font_smoothing(&mut self, mode: FontSmoothing) { self.smoothing = mode; }
     /// This build draws no font in colour.
     pub fn set_color_fonts(&mut self, _on: bool) -> bool { false }
+    /// This build falls back to no system font.
+    pub fn set_ui_fallback_faces(&mut self, _on: bool) -> bool { false }
     pub fn outline_gliding(&self) -> bool { self.outline_gliding }
     pub fn set_outline_gliding(&mut self, enabled: bool) -> bool {
         let changed = self.outline_gliding != enabled;

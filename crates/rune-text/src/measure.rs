@@ -78,6 +78,8 @@ struct Fonts {
     fonts: Vec<&'static [u8]>,
     families: (String, String),
     emoji_family: Option<String>,
+    /// [`TextSystem::set_ui_fallback_faces`].
+    ui_faces: bool,
     script_fallbacks: ScriptFallbackMap,
     family_features: FamilyFeatureMap,
     /// Zero for the process-wide state; a thread's own [`THREAD_FONTS`] or a [`with_families`] /
@@ -213,6 +215,7 @@ fn ensure_fonts(slot: &mut Option<Fonts>) -> &mut Fonts {
         fonts: Vec::new(),
         families: ("Inter".to_owned(), "ui-monospace".to_owned()),
         emoji_family: None,
+        ui_faces: false,
         script_fallbacks: ScriptFallbackMap::new(),
         family_features: FamilyFeatureMap::new(),
         scope: 0,
@@ -250,12 +253,14 @@ fn apply_fonts(
     let scope = slot.as_ref().map_or_else(new_scope, |f| f.scope);
     let families = (families.0.to_owned(), families.1.to_owned());
     let emoji_family = emoji_family.map(str::to_owned);
+    let ui_faces = slot.as_ref().is_some_and(|f| f.ui_faces);
     *slot = Some(Fonts {
         generation,
         fonts_generation,
         fonts: fonts.to_vec(),
         families,
         emoji_family,
+        ui_faces,
         script_fallbacks: script_fallbacks.clone(),
         family_features: family_features.clone(),
         scope,
@@ -342,6 +347,20 @@ pub(crate) fn note_emoji_family(emoji_family: Option<&str>) {
             f.emoji_family = emoji_family.map(str::to_owned);
         }
     });
+}
+
+/// Called by [`TextSystem::set_ui_fallback_faces`]; the next measurement falls back to these faces.
+pub(crate) fn note_ui_faces(on: bool) {
+    let apply = |f: &mut Fonts| {
+        f.generation += u64::from(f.ui_faces != on);
+        f.ui_faces = on;
+    };
+    if OVERRIDE.with_borrow(Option::is_some) {
+        OVERRIDE.with_borrow_mut(|slot| slot.as_mut().map(apply));
+        return;
+    }
+    THREAD_FONTS.with_borrow_mut(|slot| slot.as_mut().map(apply));
+    with_global(|slot| apply(ensure_fonts(slot)));
 }
 
 fn apply_script_fallbacks_slot(slot: &mut Option<Fonts>, map: &ScriptFallbackMap) {
@@ -528,6 +547,7 @@ pub fn with_families(sans: &str, mono: &str) -> FamiliesGuard {
             fonts: f.fonts.clone(),
             families: (sans.to_owned(), mono.to_owned()),
             emoji_family: f.emoji_family.clone(),
+            ui_faces: f.ui_faces,
             script_fallbacks: f.script_fallbacks.clone(),
             family_features: f.family_features.clone(),
             scope,
@@ -591,6 +611,7 @@ pub fn with_fonts(fonts: &[&'static [u8]], families: (&str, &str)) -> FontsGuard
         fonts: fonts.to_vec(),
         families: (families.0.to_owned(), families.1.to_owned()),
         emoji_family: None,
+        ui_faces: false,
         script_fallbacks: ScriptFallbackMap::new(),
         family_features: FamilyFeatureMap::new(),
         scope,
@@ -625,17 +646,18 @@ pub(super) fn with_text<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
         let current = font_epoch();
         if m.as_ref().is_none_or(|m| m.generation != current) {
             let faces = crate::fonts::full_faces::count() as u64;
-            let (base_epoch, fonts_generation, fonts, (sans, mono), emoji_family, script_fallbacks, family_features) = with_state(|slot| {
+            let (base_epoch, fonts_generation, fonts, (sans, mono), emoji_family, ui_faces, script_fallbacks, family_features) = with_state(|slot| {
                 let f = ensure_fonts(slot);
-                (epoch_of(f), f.fonts_generation, f.fonts.clone(), f.families.clone(), f.emoji_family.clone(), f.script_fallbacks.clone(), f.family_features.clone())
+                (epoch_of(f), f.fonts_generation, f.fonts.clone(), f.families.clone(), f.emoji_family.clone(), f.ui_faces, f.script_fallbacks.clone(), f.family_features.clone())
             });
             let epoch = combine_face_epoch(base_epoch, faces);
             match m.as_mut() {
-                // Only the families, emoji family, script fallbacks, family features, or runtime-added faces changed: the loaded fonts stay.
+                // Only the families, emoji family, fallback faces, script fallbacks, family features, or runtime-added faces changed: the loaded fonts stay.
                 Some(m) if m.fonts_generation == fonts_generation => {
                     m.text.follow_full_faces();
                     m.text.apply_families(&sans, &mono);
                     m.text.apply_emoji_family(emoji_family.as_deref());
+                    m.text.apply_ui_faces(ui_faces);
                     m.text.apply_script_fallbacks(&script_fallbacks);
                     m.text.apply_family_features(&family_features);
                     m.generation = epoch;
@@ -643,6 +665,7 @@ pub(super) fn with_text<R>(f: impl FnOnce(&mut TextSystem) -> R) -> R {
                 _ => {
                     let mut text = TextSystem::new_local(&fonts, (&sans, &mono));
                     text.apply_emoji_family(emoji_family.as_deref());
+                    text.apply_ui_faces(ui_faces);
                     text.apply_script_fallbacks(&script_fallbacks);
                     text.apply_family_features(&family_features);
                     *m = Some(Box::new(Measurer { generation: epoch, fonts_generation, text, calls: 0 }));

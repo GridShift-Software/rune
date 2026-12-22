@@ -112,29 +112,29 @@ pub(super) fn needs_windows_text_symbols(chars: &[char]) -> bool {
 }
 
 /// Picks the canonical `Microsoft YaHei` family from `added` (the families registered from an
-/// `msyh*.ttc` blob) so duplicate TTC faces (`Microsoft YaHei UI`) are not added to CJK fallback
-/// lists.
+/// `msyh*.ttc` blob) so duplicate TTC faces are not added to CJK fallback lists. With `ui` that is
+/// `Microsoft YaHei UI`.
 pub(super) fn select_msyh_cjk_family(
     collection: &Collection,
     aliases: &FamilyAliases,
     added: &[FamilyId],
+    ui: bool,
 ) -> Vec<FamilyId> {
-    if added.is_empty() {
-        return Vec::new();
+    for name in ui.then_some("Microsoft YaHei UI").into_iter().chain(["Microsoft YaHei"]) {
+        if let Some(id) = aliases.resolve_id(collection, name)
+            && added.contains(&id)
+        {
+            return vec![id];
+        }
+        if let Some(&id) = added.iter().find(|&&id| {
+            collection
+                .family_name(id)
+                .is_some_and(|found| found.eq_ignore_ascii_case(name))
+        }) {
+            return vec![id];
+        }
     }
-    if let Some(id) = aliases.resolve_id(collection, "Microsoft YaHei")
-        && added.contains(&id)
-    {
-        return vec![id];
-    }
-    if let Some(&id) = added.iter().find(|&&id| {
-        collection
-            .family_name(id)
-            .is_some_and(|name| name.eq_ignore_ascii_case("Microsoft YaHei"))
-    }) {
-        return vec![id];
-    }
-    vec![added[0]]
+    added.first().copied().into_iter().collect()
 }
 
 /// Returns characters from `chars` not mapped to a non-zero glyph ID by `face_index` of any blob
@@ -369,7 +369,7 @@ impl TextSystem {
                 entries,
             );
             let selected =
-                select_msyh_cjk_family(&self.fonts, &self.family_aliases, &added);
+                select_msyh_cjk_family(&self.fonts, &self.family_aliases, &added, self.ui_faces);
             if !selected.is_empty() {
                 registered_yahei = true;
                 cjk_changed |= self.record_system_cjk_ids(selected);

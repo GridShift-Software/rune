@@ -122,6 +122,13 @@ impl<T: 'static> OverlaySpec<T> {
         /// `D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT`. A colour font without outlines (bitmap
         /// emoji) then draws nothing.
         color_fonts(on: bool) => runtime.color_fonts;
+        /// Windows: whether Chinese and Japanese text that the app's own fonts lack falls back to
+        /// the UI sibling of its family (Yu Gothic UI, Microsoft YaHei UI, Microsoft JhengHei UI),
+        /// as DirectWrite's own fallback does. Off by default: the face for documents, whose kana
+        /// stand as wide as a kanji. Nine letters at 20 px are 149 px wide in the one and 180 in
+        /// the other. [`measure`](crate::text::measure) follows. The windows and overlays of an app
+        /// share their fonts, so make the same choice for all of them.
+        ui_fallback_faces(on: bool) => runtime.ui_fallback_faces;
         /// Selects how this overlay derives its surface dimensions from its layout content
         /// (defaults to [`ContentSizing::Fixed`](crate::ContentSizing::Fixed)).
         ///

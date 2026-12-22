@@ -8,23 +8,30 @@ fn named(names: &[&str]) -> Vec<Option<String>> {
 #[test]
 fn fallback_order_follows_the_language() {
     let mac = named(&["PingFang SC", "PingFang TC", "PingFang HK", "Hiragino Sans GB", "Hiragino Sans", "Apple SD Gothic Neo"]);
-    assert_eq!(order(&mac, &JAPANESE)[0], 4, "Hiragino Sans, not Hiragino Sans GB");
-    assert_eq!(order(&mac, &KOREAN)[0], 5);
-    assert_eq!(order(&mac, &SIMPLIFIED)[..2], [0, 3]);
-    assert_eq!(order(&mac, &TRADITIONAL)[0], 1);
-    assert_eq!(order(&mac, &HONG_KONG)[..2], [2, 1]);
+    assert_eq!(order(&mac, &JAPANESE, false)[0], 4, "Hiragino Sans, not Hiragino Sans GB");
+    assert_eq!(order(&mac, &KOREAN, false)[0], 5);
+    assert_eq!(order(&mac, &SIMPLIFIED, false)[..2], [0, 3]);
+    assert_eq!(order(&mac, &TRADITIONAL, false)[0], 1);
+    assert_eq!(order(&mac, &HONG_KONG, false)[..2], [2, 1]);
     let windows = named(&["Microsoft YaHei", "Yu Gothic", "Meiryo", "Malgun Gothic", "Microsoft JhengHei"]);
-    assert_eq!(order(&windows, &JAPANESE), [1, 2, 0, 3, 4]);
-    assert_eq!(order(&windows, &KOREAN)[0], 3);
-    assert_eq!(order(&windows, &TRADITIONAL)[0], 4);
+    assert_eq!(order(&windows, &JAPANESE, false), [1, 2, 0, 3, 4]);
+    assert_eq!(order(&windows, &KOREAN, false)[0], 3);
+    assert_eq!(order(&windows, &TRADITIONAL, false)[0], 4);
+    // As the files on Windows give them, each family before its UI sibling.
+    let files = named(&["Yu Gothic", "Yu Gothic UI", "Microsoft YaHei", "Microsoft YaHei UI", "Microsoft JhengHei", "Microsoft JhengHei UI", "Malgun Gothic"]);
+    for (writing, first) in [(&JAPANESE, [0, 1]), (&SIMPLIFIED, [2, 3]), (&TRADITIONAL, [4, 5]), (&HONG_KONG, [4, 5])] {
+        assert_eq!(order(&files, writing, false)[..2], first);
+        assert_eq!(order(&files, writing, true)[..2], [first[1], first[0]]);
+    }
+    assert_eq!(order(&files, &KOREAN, true)[0], 6);
     let linux = named(&["Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK HK", "Noto Sans CJK JP", "Noto Sans CJK KR"]);
-    assert_eq!(order(&linux, &JAPANESE)[0], 3);
-    assert_eq!(order(&linux, &KOREAN)[0], 4);
-    assert_eq!(order(&linux, &SIMPLIFIED)[0], 0);
-    assert_eq!(order(&linux, &TRADITIONAL)[0], 1);
-    assert_eq!(order(&linux, &HONG_KONG)[0], 2);
+    assert_eq!(order(&linux, &JAPANESE, false)[0], 3);
+    assert_eq!(order(&linux, &KOREAN, false)[0], 4);
+    assert_eq!(order(&linux, &SIMPLIFIED, false)[0], 0);
+    assert_eq!(order(&linux, &TRADITIONAL, false)[0], 1);
+    assert_eq!(order(&linux, &HONG_KONG, false)[0], 2);
     // A family with no name keeps its place among the rest.
-    assert_eq!(order(&[None, Some("Yu Gothic".into())], &JAPANESE), [1, 0]);
+    assert_eq!(order(&[None, Some("Yu Gothic".into())], &JAPANESE, false), [1, 0]);
 }
 
 /// macOS's Hiragino Sans GB (any casing or weight suffix) classifies as Simplified Chinese,
@@ -145,7 +152,7 @@ fn multi_paragraph_shaping_isolates_japanese_and_traditional_chinese_han() {
     let tc_blob = Blob::from_vec(tc_bytes);
     let mut ids = crate::fonts::system_fonts::register_blob(&mut ts.fonts, &mut ts.family_aliases, jp_blob);
     ids.extend(crate::fonts::system_fonts::register_blob(&mut ts.fonts, &mut ts.family_aliases, tc_blob));
-    register(&mut ts.fonts, &ids);
+    register(&mut ts.fonts, &ids, false);
 
     let text = "日本語の\n直骨角";
     let layout = ts.layout_rich(text, &[], TextStyle::new(14.0, 400.0), 2.0, None);
@@ -262,4 +269,22 @@ fn language_size_mix_and_span_style_lang() {
     let opts = crate::RichLayoutOptions::new().language("ja").language("bad!!!");
     assert_eq!(opts.language_value(), Some(ja));
     assert_eq!(opts.language("").language_value(), None);
+}
+
+/// Kana stand as wide as a kanji in the face for documents and closer in the UI one.
+#[cfg(target_os = "windows")]
+#[test]
+fn ui_fallback_faces_set_kana_as_windows_does() {
+    const INTER: &[u8] = include_bytes!("../../../rune/assets/Inter-Regular.ttf");
+    if crate::fonts::system_fonts::installed_family_files("Yu Gothic UI").is_empty() { return; }
+    let wide = |ui: bool, late: bool| {
+        let (text, style) = ("\u{304B}\u{306A}\u{6F22}\u{5B57}", rune_core::tok::TextStyle::new(20.0, 400.0));
+        let mut ts = TextSystem::new_local(&[INTER], ("Inter", "Inter"));
+        if late { ts.layout_rich(text, &[], style, 1.0, None); }
+        assert_eq!(ts.apply_ui_faces(ui), ui, "off by default");
+        ts.layout_rich(text, &[], style, 1.0, None).width
+    };
+    let (documents, ui) = (wide(false, false), wide(true, false));
+    assert!(ui < documents, "{ui} px for {documents}");
+    assert_eq!(wide(true, true), ui, "also when the fonts are there already");
 }

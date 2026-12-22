@@ -252,6 +252,8 @@ pub struct TextSystem {
     installed_lists: rune_core::HashSet<String>,
     /// Whether glyphs with colours of their own draw in them (`set_color_fonts`).
     color_fonts: bool,
+    /// Whether a CJK fallback takes the UI sibling of its family (`set_ui_fallback_faces`).
+    ui_faces: bool,
     /// Whether the installed families the sans and mono slots name after one of the app's own are
     /// still to be loaded, for the first character the app's family lacks (`load_deferred_slots`).
     slots_deferred: [bool; 2],

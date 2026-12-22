@@ -127,6 +127,7 @@ impl RuntimeCore {
             font_smoothing,
             respect_user_font_smoothing,
             color_fonts,
+            ui_fallback_faces,
             emoji_family,
             script_fallbacks,
             family_features,
@@ -155,6 +156,7 @@ impl RuntimeCore {
         self.set_respect_user_font_smoothing(respect_user_font_smoothing);
         self.set_font_smoothing(font_smoothing);
         self.set_color_fonts(color_fonts);
+        self.text.set_ui_fallback_faces(ui_fallback_faces);
         if let Some(emoji) = emoji_family {
             self.set_emoji_family(Some(&emoji));
         }

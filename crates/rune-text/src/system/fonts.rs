@@ -291,6 +291,7 @@ impl TextSystem {
             installed: Default::default(),
             installed_lists: Default::default(),
             color_fonts: true,
+            ui_faces: false,
             slots_deferred: [false; 2],
             #[cfg(test)]
             installed_list_parses: 0,

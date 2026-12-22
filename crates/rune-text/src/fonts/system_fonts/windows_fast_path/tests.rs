@@ -266,6 +266,18 @@ fn layout_rich_cjk_fast_path_sync_registers_only_yahei_handles_second_locale_and
 }
 
 #[test]
+fn ui_fallback_faces_take_the_sibling_of_yahei() {
+    let dir = TempFontDir::new("ui-sibling");
+    let faces = ["Microsoft YaHei", "Microsoft YaHei UI"].map(|name| make_test_font(name, &['你', '好'], false));
+    dir.write("msyh.ttc", &pack_ttc(&faces));
+    let mut ts = make_fast_path_ts(dir.path());
+    assert!(ts.apply_ui_faces(true));
+    let glyphs = shaped_glyphs(&mut ts, "你好", &[], TextStyle::new(14.0, 400.0));
+    assert!(glyphs.iter().all(|(family, id)| family == "Microsoft YaHei UI" && *id != 0), "{glyphs:?}");
+    assert_eq!(ts.fallbacks.system_cjk.len(), 1);
+}
+
+#[test]
 fn layout_rich_async_cjk_two_layouts_before_arrival_holds_back_and_relayouts() {
     let dir = TempFontDir::new("e2e-cjk-async");
     let face0 = make_test_font("Microsoft YaHei", &['你', '好', '世', '界'], false);
