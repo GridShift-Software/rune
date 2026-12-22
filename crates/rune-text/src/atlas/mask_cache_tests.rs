@@ -42,6 +42,17 @@ fn a_saved_icon_is_placed_texel_for_texel() {
     assert_eq!(again.len(), ASKS.len());
 }
 
+/// An overlay at rest folds its page, and that is when a launch's first write is due.
+#[test]
+fn a_folded_page_is_saved_with_all_its_masks() {
+    let mut text = TextSystem::default();
+    slots(&mut text);
+    let flat = text.mask_snapshot(7).encode();
+    text.atlas.fold();
+    assert!(text.atlas.page_data(0).is_none_or(<[u8]>::is_empty), "the page is folded");
+    assert_eq!(text.mask_snapshot(7).encode(), flat);
+}
+
 /// The texels come from the cache, not from a second drawing: a cache whose bytes are changed
 /// shows through.
 #[test]

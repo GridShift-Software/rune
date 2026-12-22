@@ -176,8 +176,9 @@ impl TextSystem {
     /// What a write needs, copied: the Windfoil masks the atlas holds (their bytes, their GPU
     /// fills, or lightweight descriptors for settled `Residency::GpuMask` glyphs reconstructed off
     /// the UI thread), the outline records those fills read, the fonts, and the masks offered,
-    /// kept after these.
-    pub(super) fn mask_snapshot(&self, stamp: u64) -> Snapshot {
+    /// kept after these. The bytes lie in the pages, so a folded one unfolds.
+    pub(super) fn mask_snapshot(&mut self, stamp: u64) -> Snapshot {
+        self.atlas.unfold();
         let mut items = Vec::new();
         let mut fills = Vec::new();
         let mut gpu_coords: FxHashMap<(u64, u32, u64), Box<[i16]>> = FxHashMap::default();

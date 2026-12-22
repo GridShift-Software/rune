@@ -123,6 +123,8 @@ impl Atlas {
             }
         };
         add(page_cpu_residency(&self.data, self.data.capacity(), self.shelf.used_rows(), self.dirty, self.shelf.evicted));
+        let folded = self.folded.as_ref().map_or(0, |folded| folded.bytes() as u64);
+        add((folded, folded, 0, 0));
         add(self.sparse.residency_bytes());
         for p in &self.pages {
             add(page_cpu_residency(&p.data, p.data.capacity(), p.shelf.used_rows(), p.dirty, p.shelf.evicted));
