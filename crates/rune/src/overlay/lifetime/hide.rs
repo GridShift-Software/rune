@@ -134,6 +134,10 @@ impl OverlayCore {
 
     fn trim_unused(&mut self, app: &mut dyn OverlayApp) {
         app.rt_mut().trim_unused();
+        #[cfg(target_os = "windows")]
+        if let Some(cpu) = &mut self.cpu {
+            cpu.engine.trim_unused(app.rt_mut());
+        }
         if let (Some(gpu), Some(renderer)) = (&self.gpu, &mut self.renderer) {
             // An overlay has no window handle, so it publishes owner totals only.
             self.retire.trim_unused(
@@ -156,6 +160,10 @@ impl OverlayCore {
             }
         } else {
             app.rt_mut().rest();
+        }
+        #[cfg(target_os = "windows")]
+        if let Some(cpu) = &mut self.cpu {
+            cpu.engine.give_back(all, app.rt_mut());
         }
         if let (Some(gpu), Some(renderer)) = (&self.gpu, &mut self.renderer) {
             self.retire.give_back(

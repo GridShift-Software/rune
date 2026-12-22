@@ -275,6 +275,21 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         self.painter.forget();
     }
 
+    /// Shrinks what painting keeps between frames to what recent frames used, while the overlay
+    /// goes on drawing.
+    pub(crate) fn trim_unused(&mut self, rt: &mut RuntimeCore) {
+        self.painter.trim_unused(&mut rt.text.atlas.resident_caches);
+    }
+
+    /// Gives back what painting needed and the frame on screen does not, once the overlay rests:
+    /// tile, layer and mask scratch, and cached layers the last frame did not draw. Keeps the tile
+    /// hashes, so the next frame repaints only what changed. `all` drops those too.
+    pub(crate) fn give_back(&mut self, all: bool, rt: &mut RuntimeCore) {
+        if self.painter.give_back(all, &mut rt.text.atlas.resident_caches) {
+            rt.invalidate();
+        }
+    }
+
     /// Re-presents the already-painted DIB at `alpha` during `Presence::FadingOut` (or restores
     /// `255` on cancel) without repainting `CpuPainter`.
     pub(crate) fn present_fade(
