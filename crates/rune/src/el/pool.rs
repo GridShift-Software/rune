@@ -22,8 +22,10 @@
 
 #[cfg(test)]
 use std::cell::Cell;
-use std::cell::RefCell;
+use std::cell::{RefCell, RefMut};
 use std::rc::Rc;
+
+use rune_core::on_heap::OnHeap;
 
 #[cfg(target_pointer_width = "64")]
 use crate::cold::Cold;
@@ -142,8 +144,8 @@ struct ElPool {
     lease: procwatch::Lease,
 }
 
-impl ElPool {
-    const fn new() -> Self {
+impl Default for ElPool {
+    fn default() -> Self {
         Self {
             children: [const { Vec::new() }; 5],
             children_low: [0; 5],
@@ -456,7 +458,7 @@ impl ElPool {
 }
 
 thread_local! {
-    static EL_POOL: RefCell<ElPool> = const { RefCell::new(ElPool::new()) };
+    static EL_POOL: RefCell<OnHeap<ElPool>> = const { RefCell::new(OnHeap::new()) };
     #[cfg(test)]
     static CHILDREN_POOL_HITS: Cell<u64> = const { Cell::new(0) };
     #[cfg(test)]
@@ -479,6 +481,12 @@ thread_local! {
     static EXACT_STR_POOL_MISSES: Cell<u64> = const { Cell::new(0) };
 }
 
+/// The pool behind `EL_POOL`'s cell, or `None` while it is borrowed.
+#[inline]
+fn borrow_pool(cell: &RefCell<OnHeap<ElPool>>) -> Option<RefMut<'_, ElPool>> {
+    Some(RefMut::map(cell.try_borrow_mut().ok()?, OnHeap::get))
+}
+
 #[cfg(test)]
 #[inline]
 fn bump_stat(key: &'static std::thread::LocalKey<Cell<u64>>) {
@@ -495,7 +503,7 @@ fn register_rest_hooks_cold() {
 /// Marks the end of a commit, freeing child buffers that have gone unused for a while.
 pub(crate) fn end_commit() {
     let surplus = EL_POOL
-        .try_with(|cell| cell.try_borrow_mut().ok().map(|mut pool| pool.take_surplus_children()))
+        .try_with(|cell| borrow_pool(cell).map(|mut pool| pool.take_surplus_children()))
         .ok()
         .flatten();
     drop(surplus);
@@ -511,7 +519,7 @@ fn take_children(min_cap: usize) -> Vec<El> {
             return Vec::new();
         }
         let popped = EL_POOL
-            .try_with(|cell| cell.try_borrow_mut().ok()?.pop_large_children(min_cap))
+            .try_with(|cell| borrow_pool(cell)?.pop_large_children(min_cap))
             .ok()
             .flatten();
         #[cfg(test)]
@@ -524,7 +532,7 @@ fn take_children(min_cap: usize) -> Vec<El> {
         return popped.unwrap_or_default();
     }
     let popped = EL_POOL
-        .try_with(|cell| cell.try_borrow_mut().ok()?.pop_children(min_cap))
+        .try_with(|cell| borrow_pool(cell)?.pop_children(min_cap))
         .ok()
         .flatten();
     #[cfg(test)]
@@ -584,7 +592,7 @@ pub(crate) fn alloc_exact_boxed_str(s: &str) -> Box<str> {
     let len = s.len();
     if (1..=MAX_EXACT_STR_BUF_LEN).contains(&len) {
         let popped = EL_POOL
-            .try_with(|cell| cell.try_borrow_mut().ok()?.pop_exact_str_buf(len))
+            .try_with(|cell| borrow_pool(cell)?.pop_exact_str_buf(len))
             .ok()
             .flatten();
         if let Some(mut buf) = popped {
@@ -642,7 +650,7 @@ fn harvest_text_spec(mut rc: Rc<TextSpec>) -> (Option<Rc<TextSpec>>, Option<(usi
 fn pop_pooled_rc<T>(pop: impl FnOnce(&mut ElPool) -> Option<Rc<T>>) -> Option<Rc<T>> {
     EL_POOL
         .try_with(|cell| {
-            let mut pool = cell.try_borrow_mut().ok()?;
+            let mut pool = borrow_pool(cell)?;
             let rc = pop(&mut pool)?;
             pool.sync_gauge();
             Some(rc)
@@ -724,8 +732,8 @@ pub(crate) fn recycle_handlers_rc(mut rc: Rc<Handlers>) {
     handlers.reset_to_empty();
     let mut need_hooks = false;
     let rejected = EL_POOL
-        .try_with(|cell| match cell.try_borrow_mut() {
-            Ok(mut pool) => {
+        .try_with(|cell| match borrow_pool(cell) {
+            Some(mut pool) => {
                 #[cfg(test)]
                 recycle::bump_park_borrows();
                 need_hooks = pool.take_needs_hook_registration();
@@ -751,7 +759,7 @@ pub(crate) fn recycle_handlers_rc(mut rc: Rc<Handlers>) {
 fn sync_pool_gauge() {
     EL_POOL
         .try_with(|cell| {
-            if let Ok(mut pool) = cell.try_borrow_mut() {
+            if let Some(mut pool) = borrow_pool(cell) {
                 pool.sync_gauge();
             }
         })
@@ -765,7 +773,7 @@ pub(crate) fn trim_pool() {
     recycle::clear_scratch();
     let drained = EL_POOL
         .try_with(|cell| {
-            let mut pool = cell.try_borrow_mut().ok()?;
+            let mut pool = borrow_pool(cell)?;
             let p = &mut *pool;
             fn trim_vec<T>(v: &mut Vec<T>, keep: usize) -> Vec<T> {
                 let excess = if v.len() > keep {
@@ -850,7 +858,7 @@ pub(crate) fn clear_pool() {
     recycle::clear_scratch();
     let drained = EL_POOL
         .try_with(|cell| {
-            let mut pool = cell.try_borrow_mut().ok()?;
+            let mut pool = borrow_pool(cell)?;
             let p = &mut *pool;
             let children = std::mem::replace(&mut p.children, [const { Vec::new() }; 5]);
             p.children_buf_bytes = 0;
@@ -940,68 +948,50 @@ pub(crate) fn reset_pool_stats() {
     EXACT_STR_POOL_MISSES.try_with(|c| c.set(0)).ok();
 }
 
+/// `read` of this thread's pool, or 0 while it is borrowed or nothing has asked for it.
+#[cfg(test)]
+fn read_pool(read: impl FnOnce(&ElPool) -> usize) -> usize {
+    EL_POOL
+        .try_with(|cell| cell.try_borrow().map_or(0, |pool| pool.made().map_or(0, read)))
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 pub(crate) fn children_pool_len() -> usize {
-    EL_POOL
-        .try_with(|cell| {
-            cell.try_borrow()
-                .map_or(0, |p| p.children.iter().map(Vec::len).sum())
-        })
-        .unwrap_or(0)
+    read_pool(|p| p.children.iter().map(Vec::len).sum())
 }
 
 #[cfg(test)]
 pub(crate) fn large_children_pool_len() -> usize {
-    EL_POOL
-        .try_with(|cell| {
-            cell.try_borrow().map_or(0, |p| {
-                p.large_children.iter().filter(|s| s.is_some()).count()
-            })
-        })
-        .unwrap_or(0)
+    read_pool(|p| p.large_children.iter().filter(|s| s.is_some()).count())
 }
 
 #[cfg(test)]
 pub(crate) fn exact_str_pool_len() -> usize {
-    EL_POOL
-        .try_with(|cell| {
-            cell.try_borrow()
-                .map_or(0, |p| p.exact_str_bufs.iter().map(Vec::len).sum())
-        })
-        .unwrap_or(0)
+    read_pool(|p| p.exact_str_bufs.iter().map(Vec::len).sum())
 }
 
 #[cfg(test)]
 pub(crate) fn text_spec_pool_len() -> usize {
-    EL_POOL
-        .try_with(|cell| cell.try_borrow().map_or(0, |p| p.text_specs.len()))
-        .unwrap_or(0)
+    read_pool(|p| p.text_specs.len())
 }
 
 #[cfg(test)]
 pub(crate) fn handlers_pool_len() -> usize {
-    EL_POOL
-        .try_with(|cell| cell.try_borrow().map_or(0, |p| p.handlers.len()))
-        .unwrap_or(0)
+    read_pool(|p| p.handlers.len())
 }
 
 #[cfg(test)]
 pub(crate) fn pool_bytes() -> usize {
-    EL_POOL
-        .try_with(|cell| cell.try_borrow().map_or(0, |p| p.retained_bytes()))
-        .unwrap_or(0)
+    read_pool(ElPool::retained_bytes)
 }
 
 #[cfg(test)]
 pub(crate) fn recomputed_pool_bytes() -> usize {
-    EL_POOL
-        .try_with(|cell| cell.try_borrow().map_or(0, |p| p.recomputed_retained_bytes()))
-        .unwrap_or(0)
+    read_pool(ElPool::recomputed_retained_bytes)
 }
 
 #[cfg(test)]
 pub(crate) fn pool_gauge_bytes() -> usize {
-    EL_POOL
-        .try_with(|cell| cell.try_borrow().map_or(0, |p| p.lease.bytes()))
-        .unwrap_or(0)
+    read_pool(|p| p.lease.bytes())
 }

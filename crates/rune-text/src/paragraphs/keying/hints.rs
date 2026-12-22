@@ -3,6 +3,8 @@
 
 use std::rc::Rc;
 
+use rune_core::on_heap::OnHeap;
+
 use super::super::types::{ShiftTable, Top2Width};
 use super::super::{Alignment, Flow, ParagraphLayout, Span};
 use super::ReuseBounds;
@@ -79,8 +81,8 @@ impl EditHint {
 const EDIT_HINT_SLOTS: usize = 8;
 
 thread_local! {
-    static EDIT_HINTS: std::cell::RefCell<([Option<EditHint>; EDIT_HINT_SLOTS], usize)> =
-        const { std::cell::RefCell::new(([None; EDIT_HINT_SLOTS], 0)) };
+    static EDIT_HINTS: std::cell::RefCell<OnHeap<([Option<EditHint>; EDIT_HINT_SLOTS], usize)>> =
+        const { std::cell::RefCell::new(OnHeap::new()) };
 }
 
 fn insert_edit_hint(hint: EditHint) {
@@ -89,6 +91,7 @@ fn insert_edit_hint(hint: EditHint) {
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
+            let state = state.get();
             if let Some(slot) = state.0.iter_mut().find(|s| s.is_some_and(|h| h.ptr == hint.ptr)) {
                 *slot = Some(hint);
                 return;
@@ -170,6 +173,9 @@ pub(in crate::paragraphs) fn certify_edit_hint_shape(ptr: usize, len: usize, con
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
+            let Some(state) = state.made_mut() else {
+                return;
+            };
             if let Some(slot) = state
                 .0
                 .iter_mut()
@@ -192,6 +198,9 @@ pub(in crate::paragraphs) fn evict_model_edit_hints(model_id: u64) {
             let Ok(mut state) = cell.try_borrow_mut() else {
                 return;
             };
+            let Some(state) = state.made_mut() else {
+                return;
+            };
             for slot in &mut state.0 {
                 if slot.is_some_and(|h| h.model_id == model_id) {
                     *slot = None;
@@ -206,8 +215,7 @@ pub(in crate::paragraphs) fn clear_edit_hints() {
     EDIT_HINTS
         .try_with(|cell| {
             if let Ok(mut state) = cell.try_borrow_mut() {
-                state.0 = [None; EDIT_HINT_SLOTS];
-                state.1 = 0;
+                state.free();
             }
         })
         .ok();
@@ -221,7 +229,7 @@ pub(crate) fn lookup_edit_hint(content: &str) -> Option<EditHint> {
             let Ok(state) = cell.try_borrow() else {
                 return None;
             };
-            state.0.iter().copied().flatten().find(|h| h.ptr == ptr && h.len == len)
+            state.made()?.0.iter().copied().flatten().find(|h| h.ptr == ptr && h.len == len)
         })
         .ok()
         .flatten()

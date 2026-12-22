@@ -12,6 +12,8 @@
 use std::cell::{RefCell, RefMut};
 use std::hash::{Hash, Hasher};
 
+use rune_core::on_heap::HeapCell;
+
 use crate::render::Instance;
 use crate::runtime::paint::pixel_snap;
 use crate::shape::{LineCap, LineJoin, StrokeStyle};
@@ -395,7 +397,7 @@ impl StrokeCache {
 thread_local! {
     static PAINT_STROKE_SCRATCH: RefCell<PaintStrokeScratch> =
         const { RefCell::new(PaintStrokeScratch::new()) };
-    static STROKE_CACHE: RefCell<StrokeCache> = const { RefCell::new(StrokeCache::new()) };
+    static STROKE_CACHE: HeapCell<StrokeCache> = const { HeapCell::new(StrokeCache::new) };
 }
 
 pub(super) fn with_paint_stroke_scratch<R>(f: impl FnOnce(&mut PaintStrokeScratch) -> R) -> R {

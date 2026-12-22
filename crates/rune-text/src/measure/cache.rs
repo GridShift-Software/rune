@@ -6,11 +6,11 @@
 //! shaping configuration (so sibling runtimes sharing default fonts reuse warm scalar results)
 //! or an isolated / custom-measurer / fallback `TextSystem`'s `(instance_id, text_epoch)`.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
+use rune_core::on_heap::{HeapCell, HeapKey};
 use rune_core::fx::{FxHashMap, FxHasher};
 use rune_core::tok::TextStyle;
 
@@ -376,7 +376,7 @@ impl MeasureCache {
 }
 
 thread_local! {
-    static CACHE: RefCell<MeasureCache> = RefCell::new(MeasureCache::default());
+    static CACHE: HeapCell<MeasureCache> = const { HeapCell::new(MeasureCache::default) };
 }
 
 /// Drops this thread's cached scalar measurement entries on idle rest.

@@ -328,8 +328,8 @@ impl UnkeyedScratch {
 }
 
 thread_local! {
-    static UNKEYED_SCRATCH: std::cell::RefCell<UnkeyedScratch> =
-        std::cell::RefCell::new(UnkeyedScratch::default());
+    static UNKEYED_SCRATCH: rune_core::on_heap::HeapCell<UnkeyedScratch> =
+        const { rune_core::on_heap::HeapCell::new(UnkeyedScratch::default) };
 }
 
 /// Whether `summary` recorded any unkeyed `Position::Absolute` node in `nodes`.

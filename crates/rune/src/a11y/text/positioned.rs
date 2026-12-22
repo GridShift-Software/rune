@@ -6,11 +6,11 @@
 //! footprint. Scaling (`El::live_scale`, `PositionedText::view_box`) and scrolling transform
 //! source coordinates linearly without re-segmenting the page.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::mem::size_of;
 use std::sync::Arc;
 
+use rune_core::on_heap::{HeapCell, HeapKey};
 use rune_text::{PositionedA11yChunk, PositionedText};
 
 use super::runs::Line;
@@ -124,7 +124,7 @@ impl WordStartCache {
 }
 
 thread_local! {
-    static WORD_STARTS: RefCell<WordStartCache> = RefCell::new(WordStartCache::default());
+    static WORD_STARTS: HeapCell<WordStartCache> = const { HeapCell::new(WordStartCache::default) };
 }
 
 #[cfg(test)]

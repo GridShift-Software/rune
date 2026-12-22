@@ -35,6 +35,7 @@ pub(crate) use store::{Found, Glyph, Key};
 #[doc(hidden)]
 pub use store::{OutlineBacking, OutlineStore, Support, WIDTH};
 
+use rune_core::on_heap::{HeapCell, HeapKey};
 use skrifa::raw::TableProvider;
 use skrifa::MetadataProvider;
 
@@ -404,7 +405,7 @@ thread_local! {
     /// Inter took as long as a dozen glyphs' outlines; a glyph only reads it, so every glyph of a
     /// face at one size draws with the same one.
     static HINTERS: std::cell::RefCell<Vec<(HinterKey, skrifa::outline::HintingInstance)>> = const { std::cell::RefCell::new(Vec::new()) };
-    static EXTRACT_SCRATCH: std::cell::RefCell<ExtractScratch> = std::cell::RefCell::new(ExtractScratch::new());
+    static EXTRACT_SCRATCH: HeapCell<ExtractScratch> = const { HeapCell::new(ExtractScratch::new) };
     /// How many hinting instances this thread has made.
     #[cfg(test)]
     static HINTERS_MADE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };

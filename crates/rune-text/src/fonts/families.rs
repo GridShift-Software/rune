@@ -1,10 +1,10 @@
 //! The families behind the sans and mono slots, and changing them while text is cached.
 
-use std::cell::RefCell;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::fonts::css::FontFamilyName;
 use crate::BrokenParagraph;
+use rune_core::on_heap::{HeapCell, HeapKey};
 use rune_core::tok::Family;
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider};
@@ -93,7 +93,7 @@ thread_local! {
     /// The families and emoji family last chosen for every window (`Tx::set_font_families`,
     /// `Tx::set_emoji_family`), numbered by change. Windows and overlays share the main thread;
     /// each text system follows on its next frame.
-    static CHOSEN: RefCell<Chosen> = const { RefCell::new(Chosen { epoch: 0, families: None, emoji: None }) };
+    static CHOSEN: HeapCell<Chosen> = const { HeapCell::new(|| Chosen { epoch: 0, families: None, emoji: None }) };
 }
 
 /// Normalizes an optional emoji family name: trims surrounding whitespace and turns empty strings

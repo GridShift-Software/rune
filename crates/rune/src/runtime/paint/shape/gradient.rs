@@ -3,7 +3,9 @@
 
 mod mesh;
 
-use std::cell::{RefCell, RefMut};
+use std::cell::RefMut;
+
+use rune_core::on_heap::HeapCell;
 
 use super::*;
 use crate::shape::{Gradient, GradientKind};
@@ -109,7 +111,7 @@ fn trim_vec<T>(v: &mut Vec<T>, max_cap: usize) {
 }
 
 thread_local! {
-    static GRADIENT_SCRATCH: RefCell<GradientScratch> = const { RefCell::new(GradientScratch::new()) };
+    static GRADIENT_SCRATCH: HeapCell<GradientScratch> = const { HeapCell::new(GradientScratch::new) };
 }
 
 fn with_gradient_scratch<R>(f: impl FnOnce(&mut GradientScratch) -> R) -> R {

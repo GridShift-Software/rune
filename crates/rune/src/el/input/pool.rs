@@ -61,8 +61,8 @@ impl InputSpecPool {
 }
 
 thread_local! {
-    static INPUT_SPEC_POOL: std::cell::RefCell<InputSpecPool> =
-        const { std::cell::RefCell::new(InputSpecPool::new()) };
+    static INPUT_SPEC_POOL: rune_core::on_heap::HeapCell<InputSpecPool> =
+        const { rune_core::on_heap::HeapCell::new(InputSpecPool::new) };
     static INPUT_POOL_HOOKS_REGISTERED: std::cell::Cell<bool> =
         const { std::cell::Cell::new(false) };
     #[cfg(test)]

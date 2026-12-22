@@ -10,6 +10,8 @@
 use std::cell::{RefCell, RefMut};
 use std::f64::consts::{PI, TAU};
 
+use crate::on_heap::OnHeap;
+
 use super::dash::DashScratch;
 use super::joins::{arc_steps, collapse_collinear_vertices, offset_pt};
 use super::simple::{SimpleScratch, boundary_is_simple};
@@ -121,11 +123,6 @@ impl RibbonScratch {
         trim_vec(&mut self.tris, max_tris);
     }
 
-    fn clear_all(&mut self) {
-        *self = Self::new();
-        self.simple.clear_all();
-    }
-
     #[cfg(test)]
     fn heap_bytes(&self) -> usize {
         let f2 = std::mem::size_of::<[f64; 2]>();
@@ -152,11 +149,13 @@ pub(super) struct StrokeScratch {
     pub(super) ribbon: RibbonScratch,
 }
 
-impl StrokeScratch {
-    const fn new() -> Self {
+impl Default for StrokeScratch {
+    fn default() -> Self {
         Self { local: Vec::new(), dash: DashScratch::new(), ribbon: RibbonScratch::new() }
     }
+}
 
+impl StrokeScratch {
     fn trim_retained(&mut self) {
         trim_vec(&mut self.local, MAX_RETAINED_PTS);
         self.dash.trim_retained(MAX_RETAINED_PTS);
@@ -167,12 +166,6 @@ impl StrokeScratch {
         trim_vec(&mut self.local, ACTIVE_TRIM_PTS);
         self.dash.trim_retained(ACTIVE_TRIM_PTS);
         self.ribbon.trim_to(ACTIVE_TRIM_PTS, ACTIVE_TRIM_VERTS, ACTIVE_TRIM_TRIS);
-    }
-
-    fn clear_all(&mut self) {
-        self.local = Vec::new();
-        self.dash.clear_all();
-        self.ribbon.clear_all();
     }
 
     #[cfg(test)]
@@ -192,20 +185,22 @@ fn trim_vec<T>(v: &mut Vec<T>, max_cap: usize) {
 }
 
 thread_local! {
-    static STROKE_SCRATCH: RefCell<StrokeScratch> = const { RefCell::new(StrokeScratch::new()) };
+    static STROKE_SCRATCH: RefCell<OnHeap<StrokeScratch>> = const { RefCell::new(OnHeap::new()) };
 }
 
 pub(super) fn clear_stroke_scratch() {
     STROKE_SCRATCH.with(|cell| {
         if let Ok(mut scratch) = cell.try_borrow_mut() {
-            scratch.clear_all();
+            scratch.free();
         }
     });
 }
 
 pub(super) fn trim_stroke_scratch() {
     STROKE_SCRATCH.with(|cell| {
-        if let Ok(mut scratch) = cell.try_borrow_mut() {
+        if let Ok(mut scratch) = cell.try_borrow_mut()
+            && let Some(scratch) = scratch.made_mut()
+        {
             scratch.trim_active();
         }
     });
@@ -213,7 +208,7 @@ pub(super) fn trim_stroke_scratch() {
 
 #[cfg(test)]
 pub(crate) fn stroke_scratch_bytes() -> usize {
-    STROKE_SCRATCH.with(|cell| cell.borrow().heap_bytes())
+    STROKE_SCRATCH.with(|cell| cell.borrow().made().map_or(0, StrokeScratch::heap_bytes))
 }
 
 pub(super) fn with_stroke_scratch<R>(f: impl FnOnce(&mut StrokeScratch) -> R) -> R {
@@ -225,10 +220,10 @@ pub(super) fn with_stroke_scratch<R>(f: impl FnOnce(&mut StrokeScratch) -> R) ->
     }
     STROKE_SCRATCH.with(|cell| match cell.try_borrow_mut() {
         Ok(guard) => {
-            let mut scoped = ScratchGuard(guard);
+            let mut scoped = ScratchGuard(RefMut::map(guard, OnHeap::get));
             f(&mut scoped.0)
         }
-        Err(_) => f(&mut StrokeScratch::new()),
+        Err(_) => f(&mut StrokeScratch::default()),
     })
 }
 

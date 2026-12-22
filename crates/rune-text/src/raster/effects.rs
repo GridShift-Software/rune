@@ -2,8 +2,9 @@
 //! `path_stroke`'s stroker and `icon::aaa`'s analytic scan converter, with separable 1D
 //! Gaussian blur for soft shadows.
 
-use std::cell::{RefCell, RefMut};
+use std::cell::RefMut;
 
+use rune_core::on_heap::HeapCell;
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider};
@@ -27,7 +28,7 @@ impl Drop for StrokerScratchGuard<'_> {
 }
 
 thread_local! {
-    static EFFECT_STROKER: RefCell<PathStroker> = RefCell::new(PathStroker::new());
+    static EFFECT_STROKER: HeapCell<PathStroker> = const { HeapCell::new(PathStroker::new) };
 }
 
 /// Releases this thread's glyph-effect stroker scratch buffers on idle rest.

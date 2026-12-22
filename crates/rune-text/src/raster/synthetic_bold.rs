@@ -7,6 +7,7 @@
 
 use std::cell::{RefCell, RefMut};
 
+use rune_core::on_heap::OnHeap;
 use rune_svg::aaa::{Mask, Scratch, Style};
 use rune_svg::path_stroke::Stroke;
 use rune_svg::{Command, Format, Join, Origin, Placement, Point};
@@ -66,7 +67,7 @@ impl Drop for BoldScratchGuard<'_> {
 }
 
 thread_local! {
-    static BOLD_SCRATCH: RefCell<BoldScratch> = RefCell::new(BoldScratch::default());
+    static BOLD_SCRATCH: RefCell<OnHeap<BoldScratch>> = const { RefCell::new(OnHeap::new()) };
 }
 
 /// Releases this thread's synthetic-bold rasterizer scratch buffers on idle rest.
@@ -74,7 +75,7 @@ pub(crate) fn shrink_idle_scratch() {
     BOLD_SCRATCH
         .try_with(|cell| {
             if let Ok(mut s) = cell.try_borrow_mut() {
-                *s = BoldScratch::default();
+                s.free();
             }
         })
         .ok();
@@ -176,7 +177,7 @@ pub(crate) fn with_mask<R>(
 ) -> R {
     BOLD_SCRATCH.with(|cell| {
         if let Ok(scratch) = cell.try_borrow_mut() {
-            let mut guard = BoldScratchGuard(scratch);
+            let mut guard = BoldScratchGuard(RefMut::map(scratch, OnHeap::get));
             let at = rasterize_into(&mut guard.0, font, coords, glyph, ppem, phase_x, shift_y, skew);
             let arg = at.map(|p| (&mut guard.0.mask[..], p));
             f(arg)

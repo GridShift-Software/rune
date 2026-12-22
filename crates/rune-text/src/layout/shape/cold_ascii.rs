@@ -184,16 +184,11 @@ struct AsciiCmapEntry {
 }
 
 thread_local! {
-    static ASCII_CMAP_CACHE: std::cell::RefCell<([AsciiCmapEntry; ASCII_CMAP_CACHE_SLOTS], usize)> =
+    static ASCII_CMAP_CACHE: rune_core::on_heap::HeapCell<([AsciiCmapEntry; ASCII_CMAP_CACHE_SLOTS], usize)> =
         const {
-            std::cell::RefCell::new((
-                [AsciiCmapEntry {
-                    blob_id: 0,
-                    face_index: 0,
-                    mask: 0,
-                }; ASCII_CMAP_CACHE_SLOTS],
-                0,
-            ))
+            rune_core::on_heap::HeapCell::new(|| {
+                ([AsciiCmapEntry { blob_id: 0, face_index: 0, mask: 0 }; ASCII_CMAP_CACHE_SLOTS], 0)
+            })
         };
 }
 

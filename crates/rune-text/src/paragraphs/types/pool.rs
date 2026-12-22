@@ -27,8 +27,8 @@ impl ParagraphVecPool {
 }
 
 thread_local! {
-    static PARAGRAPH_VEC_POOL: std::cell::RefCell<ParagraphVecPool> =
-        std::cell::RefCell::new(ParagraphVecPool::default());
+    static PARAGRAPH_VEC_POOL: rune_core::on_heap::HeapCell<ParagraphVecPool> =
+        const { rune_core::on_heap::HeapCell::new(ParagraphVecPool::default) };
 }
 
 #[cfg(test)]

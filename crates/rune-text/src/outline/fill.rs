@@ -1,6 +1,6 @@
 //! A whole atlas mask's bytes on the CPU, as the GPU's fill writes them (render/fill.rs).
 
-use std::cell::RefCell;
+use rune_core::on_heap::{HeapCell, HeapKey};
 
 use super::cover::{hint_y, integrate_x, moved, y_lanes_on};
 use super::lanes::{F8, Lanes, MAX_LANES};
@@ -205,7 +205,7 @@ pub struct Census {
 const MARGIN: f32 = 1.0 / 64.0;
 
 thread_local! {
-    static SCRATCH: RefCell<Scratch> = RefCell::new(Scratch::default());
+    static SCRATCH: HeapCell<Scratch> = const { HeapCell::new(Scratch::default) };
 }
 
 /// A thread's fill buffers, kept between masks.

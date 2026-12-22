@@ -1,6 +1,6 @@
 //! Row-shared CPU flushing and unbacked-record eviction for pending atlas outline fills.
 
-use std::cell::RefCell;
+use rune_core::on_heap::HeapCell;
 
 use super::{OutlineEpochEvent, QueuedFill, Residency, ResidencyEvent};
 use crate::atlas::MAX_OVERFLOW_PAGES;
@@ -58,7 +58,7 @@ impl CpuFlushScratch {
 }
 
 thread_local! {
-    static CPU_FLUSH_SCRATCH: RefCell<CpuFlushScratch> = RefCell::new(CpuFlushScratch::default());
+    static CPU_FLUSH_SCRATCH: HeapCell<CpuFlushScratch> = const { HeapCell::new(CpuFlushScratch::default) };
 }
 
 struct ScratchGuard(CpuFlushScratch);

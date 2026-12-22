@@ -70,6 +70,7 @@ pub mod machine;
 pub mod main_queue;
 pub mod marks;
 pub mod network;
+pub mod on_heap;
 pub mod prefs;
 #[doc(hidden)]
 pub mod render_used;

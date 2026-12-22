@@ -75,17 +75,6 @@ impl DashScratch {
         trim_vec(&mut self.group_counts, max_cap);
     }
 
-    pub(super) fn clear_all(&mut self) {
-        self.pts = Vec::new();
-        self.pieces = Vec::new();
-        self.boxes = Vec::new();
-        self.parent = Vec::new();
-        self.order = Vec::new();
-        self.group_members = Vec::new();
-        self.group_ranges = Vec::new();
-        self.group_counts = Vec::new();
-    }
-
     #[cfg(test)]
     pub(super) fn heap_bytes(&self) -> usize {
         self.pts.capacity() * std::mem::size_of::<[f64; 2]>()

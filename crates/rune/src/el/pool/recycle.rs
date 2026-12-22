@@ -2,13 +2,15 @@
 //! steady-state multi-child `El::drop` (including pool-full rejection paths) performs zero heap
 //! allocations while capping retained scratch capacity and accounting for it on `rune.el.pool`.
 
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::rc::Rc;
+
+use rune_core::on_heap::HeapCell;
 
 use crate::el::{El, TextSpec};
 
 use super::{
-    EL_POOL, children_cap_poolable, harvest_text_spec, register_rest_hooks_cold, sync_pool_gauge,
+    EL_POOL, borrow_pool, children_cap_poolable, harvest_text_spec, register_rest_hooks_cold, sync_pool_gauge,
 };
 
 /// Upper capacity retained per TLS recycle scratch vector after a drop finishes so a transient
@@ -135,7 +137,7 @@ impl Drop for ScratchClear<'_> {
 }
 
 thread_local! {
-    static RECYCLE_SCRATCH: RefCell<RecycleScratch> = const { RefCell::new(RecycleScratch::new()) };
+    static RECYCLE_SCRATCH: HeapCell<RecycleScratch> = const { HeapCell::new(RecycleScratch::new) };
     static RECYCLE_SCRATCH_BYTES: Cell<usize> = const { Cell::new(0) };
     #[cfg(test)]
     static POOL_PARK_BORROWS: Cell<u64> = const { Cell::new(0) };
@@ -159,7 +161,7 @@ pub(super) fn park_leaf_batch(
     let mut need_hooks = false;
     EL_POOL
         .try_with(|cell| {
-            let Ok(mut pool) = cell.try_borrow_mut() else {
+            let Some(mut pool) = borrow_pool(cell) else {
                 return;
             };
             #[cfg(test)]
@@ -238,7 +240,7 @@ fn recycle_with_scratch(root: Vec<El>, scratch: &mut RecycleScratch, is_tls: boo
         {
             EL_POOL
                 .try_with(|cell| {
-                    let Ok(mut pool) = cell.try_borrow_mut() else {
+                    let Some(mut pool) = borrow_pool(cell) else {
                         return;
                     };
                     #[cfg(test)]

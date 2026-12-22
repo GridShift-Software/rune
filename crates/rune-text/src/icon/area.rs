@@ -33,6 +33,7 @@ use crate::path_stroke::geom::transform_map_points;
 use crate::path_stroke::{
     PathBuf, PathBuilder, PathStroker, Rect, Segment, Stroke, compute_resolution_scale,
 };
+use rune_core::on_heap::OnHeap;
 use rune_svg::{Cap, Fill, Join, Point, Transform};
 
 const SCRATCH_SHRINK_THRESHOLD: usize = 4096;
@@ -79,13 +80,13 @@ impl Drop for IconScratchGuard<'_> {
 }
 
 thread_local! {
-    static ICON_SCRATCH: RefCell<IconStrokeScratch> = RefCell::new(IconStrokeScratch::default());
+    static ICON_SCRATCH: RefCell<OnHeap<IconStrokeScratch>> = const { RefCell::new(OnHeap::new()) };
 }
 
 fn with_scratch<R>(f: impl FnOnce(&mut IconStrokeScratch) -> R) -> R {
     ICON_SCRATCH.with(|cell| {
         if let Ok(scratch) = cell.try_borrow_mut() {
-            let mut guard = IconScratchGuard(scratch);
+            let mut guard = IconScratchGuard(RefMut::map(scratch, OnHeap::get));
             f(&mut guard.0)
         } else {
             let mut scratch = IconStrokeScratch::default();
@@ -99,7 +100,7 @@ pub(crate) fn shrink_idle_scratch() {
     ICON_SCRATCH
         .try_with(|cell| {
             if let Ok(mut s) = cell.try_borrow_mut() {
-                *s = IconStrokeScratch::default();
+                s.free();
             }
         })
         .ok();
@@ -110,6 +111,7 @@ pub(super) fn scratch_retained_bytes() -> usize {
     use super::convex::cap_bytes;
     ICON_SCRATCH.with(|cell| {
         let s = cell.borrow();
+        let Some(s) = s.made() else { return 0 };
         cap_bytes(&s.els) + cap_bytes(&s.mask) + s.convex.retained_bytes()
     })
 }
@@ -118,7 +120,8 @@ pub(super) fn scratch_retained_bytes() -> usize {
 pub(super) fn scratch_snapshot() -> Vec<(usize, usize)> {
     use super::convex::push_vec_snap;
     ICON_SCRATCH.with(|cell| {
-        let s = cell.borrow();
+        let mut s = cell.borrow_mut();
+        let s = s.get();
         let mut out = Vec::with_capacity(32);
         push_vec_snap(&s.els, &mut out);
         push_vec_snap(&s.mask, &mut out);

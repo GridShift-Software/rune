@@ -26,9 +26,10 @@
 
 #![allow(unsafe_code)]
 
-use std::cell::RefCell;
 use std::ffi::{c_char, c_void};
 use std::sync::OnceLock;
+
+use rune_core::on_heap::{HeapCell, HeapKey};
 
 #[cfg(test)]
 use super::win32_state::LangLoadState;
@@ -360,7 +361,7 @@ impl IteratorCache {
 }
 
 thread_local! {
-    static CACHE: RefCell<Option<IteratorCache>> = const { RefCell::new(None) };
+    static CACHE: HeapCell<Option<IteratorCache>> = const { HeapCell::new(|| None) };
 }
 
 /// Opens a fresh `UBreakIterator` for `lang` bound to `utf16`.

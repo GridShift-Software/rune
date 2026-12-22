@@ -8,6 +8,8 @@
 use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 
+use rune_core::on_heap::OnHeap;
+
 use crate::tok::{Family, OpticalSize, TextStyle};
 
 /// Wrapper allowing `TextSpec` to expose `spec.style` via `Deref<Target = StyleBox>`.
@@ -33,14 +35,16 @@ struct StyleCache {
     slots: [Option<Weak<StyleBox>>; CACHE_SLOTS],
 }
 
-impl StyleCache {
-    const fn new() -> Self {
+impl Default for StyleCache {
+    fn default() -> Self {
         Self {
             mru: [const { None }; 2],
             slots: [const { None }; CACHE_SLOTS],
         }
     }
+}
 
+impl StyleCache {
     #[inline]
     fn record_mru(&mut self, rc: &Rc<StyleBox>) {
         self.mru[1] = self.mru[0].take();
@@ -49,7 +53,7 @@ impl StyleCache {
 }
 
 thread_local! {
-    static STYLE_CACHE: RefCell<StyleCache> = const { RefCell::new(StyleCache::new()) };
+    static STYLE_CACHE: RefCell<OnHeap<StyleCache>> = const { RefCell::new(OnHeap::new()) };
 }
 
 #[inline(always)]
@@ -232,6 +236,7 @@ impl StyleRef {
         let rc = STYLE_CACHE
             .try_with(|cell| {
                 let mut cache = cell.borrow_mut();
+                let cache = cache.get();
                 // 2-slot weak MRU fast path: bit-exact comparison, zero hashing/probing on hit.
                 if let Some(w0) = cache.mru[0].as_ref() {
                     match w0.upgrade() {

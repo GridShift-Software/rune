@@ -36,6 +36,7 @@ pub use widths::{
     measure_line_metrics, measure_line_metrics_styled, measure_line_metrics_with, measure_lines,
     measure_lines_styled, measure_lines_with, measure_styled, measure_with,
 };
+use rune_core::on_heap::{HeapCell, HeapKey};
 use rune_core::tok::TextStyle;
 
 /// The primary resolved font face's `(ascent, descent)` normalized per em for `style`, or `None`
@@ -116,9 +117,9 @@ struct Measurer {
 thread_local! {
     static MEASURER: RefCell<Option<Box<Measurer>>> = const { RefCell::new(None) };
     /// This thread's [`with_families`] or [`with_fonts`] state: a private copy that notes land in.
-    static OVERRIDE: RefCell<Option<Fonts>> = const { RefCell::new(None) };
+    static OVERRIDE: HeapCell<Option<Fonts>> = const { HeapCell::new(|| None) };
     /// The fonts and families this thread's own [`TextSystem`]s were built or updated with.
-    static THREAD_FONTS: RefCell<Option<Fonts>> = const { RefCell::new(None) };
+    static THREAD_FONTS: HeapCell<Option<Fonts>> = const { HeapCell::new(|| None) };
     /// The text system of the window or overlay whose setup or view is running on this thread (`lend`), if any.
     static LENT: RefCell<Option<Box<TextSystem>>> = const { RefCell::new(None) };
     /// Recycled empty placeholder swapped into `text` during `lend` (allocated at most once per

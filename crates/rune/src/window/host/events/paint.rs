@@ -330,8 +330,8 @@ struct WinChromeKey {
 
 #[cfg(target_os = "windows")]
 thread_local! {
-    static WIN_CHROME_STAMPS: std::cell::RefCell<PaintKeyCache<WinChromeKey>> =
-        const { std::cell::RefCell::new(PaintKeyCache::new()) };
+    static WIN_CHROME_STAMPS: rune_core::on_heap::HeapCell<PaintKeyCache<WinChromeKey>> =
+        const { rune_core::on_heap::HeapCell::new(PaintKeyCache::new) };
 }
 
 #[cfg(target_os = "windows")]

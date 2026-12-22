@@ -1,6 +1,7 @@
 use super::super::{COVERAGE_LCD_BGR, Fill, OutlineEpochState, Residency};
 use super::CPU_FLUSH_SCRATCH;
 use crate::{Atlas, GlyphKey, outline};
+use rune_core::on_heap::HeapKey;
 
 fn test_key(id: u32) -> GlyphKey {
     GlyphKey::new(4242, 0, id, 16f32.to_bits(), 0, 0, 0, 0, 0, 0, false)

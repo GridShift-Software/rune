@@ -13,6 +13,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use rune_core::on_heap::HeapCell;
+
 use crate::el::{El, PointerEvent, Tx};
 use crate::states::{States, StatesRef};
 
@@ -622,8 +624,8 @@ static NEXT_DRAG_ID: AtomicU64 = AtomicU64::new(1);
 // All windows in a Rune event loop share the UI thread, so thread-local storage shares drags
 // across every window of the app without mutexes and isolates parallel test threads completely.
 thread_local! {
-    static APP_DRAG: RefCell<GlobalAppDrag> =
-        const { RefCell::new(GlobalAppDrag { active: None, pending_ends: Vec::new() }) };
+    static APP_DRAG: HeapCell<GlobalAppDrag> =
+        const { HeapCell::new(|| GlobalAppDrag { active: None, pending_ends: Vec::new() }) };
 }
 
 pub(crate) fn alloc_window_id() -> AppDragWindowId {

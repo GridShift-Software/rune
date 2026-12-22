@@ -3,7 +3,6 @@
 //! the text as the renderer would, with the same fonts and fallbacks, and reports the ink's box
 //! and its centre of mass, so a view can centre what is actually drawn.
 
-use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{Hash, Hasher};
 
@@ -16,6 +15,7 @@ use rune_svg::{Command, Format, Origin, Placement, Vector};
 
 use super::super::Face;
 use super::with_text;
+use rune_core::on_heap::{HeapCell, HeapKey};
 use rune_core::tok::TextStyle;
 
 /// Rasterizing at this many times the size puts every measurement within 1/8 pt.
@@ -149,7 +149,7 @@ impl Cache {
 }
 
 thread_local! {
-    static CACHE: RefCell<Cache> = RefCell::new(Cache::default());
+    static CACHE: HeapCell<Cache> = const { HeapCell::new(Cache::default) };
 }
 
 /// Drops this thread's cached [`ink`] measurements on idle rest so cold strings and hash buckets
