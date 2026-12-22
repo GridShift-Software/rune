@@ -24,7 +24,7 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWL_USERDATA, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
     QS_ALLINPUT, RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WNDCLASSEXW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_OVERLAPPED, WS_POPUP,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
     WS_VISIBLE,
 };
 use rune_win32::core::BOOL;
@@ -473,7 +473,7 @@ pub(super) fn create_event_target_window() -> HWND {
     let hwnd = unsafe {
         CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED | WS_EX_TOOLWINDOW,
-            class_name.as_ptr(), title.as_ptr(), WS_OVERLAPPED,
+            class_name.as_ptr(), title.as_ptr(), WS_POPUP,
             0, 0, 0, 0, ptr::null_mut(), ptr::null_mut(), hinstance, ptr::null(),
         )
     };

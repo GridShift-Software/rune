@@ -25,7 +25,7 @@ use rune_win32::Win32::Foundation::{HWND, LPARAM, LRESULT, TRUE, WPARAM};
 use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
-    PostQuitMessage, QS_ALLINPUT, RegisterClassW, TranslateMessage, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW,
+    PostQuitMessage, QS_ALLINPUT, RegisterClassW, TranslateMessage, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use super::win32_session::{SessionMessage, classify_message};
@@ -56,8 +56,8 @@ pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
         let wc = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
         // Never shown, and a tool window, so nothing lists it: not the taskbar, Alt+Tab or a
-        // relaunch looking for the app's front window.
-        CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), 0, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null())
+        // relaunch looking for the app's front window. A popup has no caption for Windows to theme.
+        CreateWindowExW(WS_EX_TOOLWINDOW, class.as_ptr(), std::ptr::null(), WS_POPUP, 0, 0, 0, 0, std::ptr::null_mut(), std::ptr::null_mut(), instance, std::ptr::null())
     };
     if window.is_null() {
         eprintln!("rune: could not create the session window; a logoff won't run App::on_quit");

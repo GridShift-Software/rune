@@ -12,7 +12,7 @@ use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
     RegisterClassW, SPI_SETWORKAREA, SetWindowLongPtrW, WM_DISPLAYCHANGE, WM_DPICHANGED,
-    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW,
+    WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
 use crate::runtime::Waker;
@@ -50,7 +50,8 @@ impl Win32DisplayWatch {
                 WS_EX_TOOLWINDOW,
                 class.as_ptr(),
                 std::ptr::null(),
-                0,
+                // A top-level window with no caption for Windows to theme.
+                WS_POPUP,
                 0,
                 0,
                 0,
