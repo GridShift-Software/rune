@@ -1024,6 +1024,37 @@ fn exact_pages_hold_an_image_and_nothing_else() {
     assert_eq!((atlas.pages[again.page].width, atlas.pages[again.page].height), (100, 80));
 }
 
+/// Exact pages stand in front of the shelf that small pictures share. One that becomes free is no
+/// reason to open a second shelf in its place.
+#[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
+#[test]
+fn a_small_picture_goes_to_the_shared_shelf_past_a_free_page() {
+    let mut atlas = ImageAtlas::default();
+    atlas.set_backing(Backing::Cpu);
+    atlas.set_exact_pages(true);
+    let covers: Vec<_> = (0..8u8).map(|n| make_px(80, 80, [n, 0, 0, 255])).collect();
+    for cover in &covers {
+        atlas.place(cover, [80.0, 80.0]).unwrap();
+    }
+    let small = make_px(20, 20, [0, 9, 0, 255]);
+    let shelf = atlas.place(&small, [20.0, 20.0]).unwrap().page;
+    assert!(atlas.pages[shelf].is_shelf() && shelf == 8, "the ninth page is the shared one");
+    // Once one cover has been out of sight for long enough its page is free.
+    for _ in 0..=UNSHOWN_GRACE_FRAMES + 1 {
+        for cover in covers.iter().filter(|cover| cover.id != covers[3].id) {
+            atlas.place(cover, [80.0, 80.0]).unwrap();
+        }
+        atlas.place(&small, [20.0, 20.0]).unwrap();
+        atlas.end_frame();
+    }
+    assert!(!atlas.has_slot(&covers[3], 0) && !atlas.pages[3].is_active());
+
+    let bytes = atlas.heap_bytes();
+    let next = make_px(20, 20, [0, 0, 9, 255]);
+    assert_eq!(atlas.place(&next, [20.0, 20.0]).unwrap().page, shelf);
+    assert!(!atlas.pages[3].is_active() && atlas.heap_bytes() < bytes + 4096);
+}
+
 /// An exact page shows a picture's own bytes until the picture changes. From then on it keeps a
 /// copy, so a producer goes on reusing its buffers and patching them in place.
 #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]

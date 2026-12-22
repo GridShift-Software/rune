@@ -81,6 +81,18 @@ impl ImageAtlas {
     ) -> Option<(usize, u32, u32, bool)> {
         let retain_cpu = self.backing == Backing::Cpu;
         let limit = max_pages.min(self.pages.len());
+        // Exact pages come and go in front of the shelf that small images share: a free one is no
+        // reason to open another shelf.
+        if self.exact_pages {
+            for i in 0..limit {
+                if self.pages[i].is_active() && self.pages[i].is_shelf()
+                    && let Some((x, y, disjoint)) = self.pages[i].allocate(w, h)
+                {
+                    self.mark_page_dirty(i);
+                    return Some((i, x, y, disjoint));
+                }
+            }
+        }
         for i in 0..limit {
             if !self.pages[i].is_active() {
                 let full_shelf = i > 0 && self.has_active_shelf_page(None);
