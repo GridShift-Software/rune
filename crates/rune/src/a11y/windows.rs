@@ -494,7 +494,9 @@ impl Win32A11yHook for A11yHook {
             WM_GETOBJECT => {
                 // Before the adapter is borrowed: starting UI Automation can send this window
                 // another `WM_GETOBJECT`, which has to find the adapter free to be answered.
-                if matches!(lparam as i32, UiaRootObjectId | OBJID_CLIENT) {
+                // The adapter starts it for these ids: a window object's (0) and a custom one's too.
+                let id = lparam as i32;
+                if id >= 0 || matches!(id, UiaRootObjectId | OBJID_CLIENT) {
                     rune_a11y::windows::init_uia();
                 }
                 flush_pending_focus(shared, hwnd, &sample_focus, &mut raise_events);
