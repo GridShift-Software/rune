@@ -367,7 +367,22 @@ impl<S: 'static> App<S> {
     }
 
     #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
-    fn run_start(mut self, scope: RunScope) -> Result<Option<&'static crate::tooling::HeadlessRun>, StartError> {
+    fn run_start(self, scope: RunScope) -> Result<Option<&'static crate::tooling::HeadlessRun>, StartError> {
+        match self.launch(scope)? {
+            Launch::Ran(report) => Ok(report),
+            Launch::Loop { ready, _extra } => {
+                crate::window::run_ready(ready).map_err(StartError::Window)?;
+                Ok(None)
+            }
+        }
+    }
+
+    /// `run_start` up to the event loop. Out of line, because whoever calls the loop stays on the
+    /// stack for the app's whole life: inlined there, the copies a launch makes of the app would
+    /// hold 16 KiB of it for good.
+    #[cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
+    #[inline(never)]
+    fn launch(mut self, scope: RunScope) -> Result<Launch, StartError> {
         let (args, extra) = match self.argv.take() {
             Some(argv) => tooling_hooks::try_parse_from(argv)?,
             None => tooling_hooks::try_parse_process_split()?,
@@ -397,7 +412,7 @@ impl<S: 'static> App<S> {
                     let options = self.window_options.clone();
                     crate::WindowSpec { key: primary_key, app: self, options, on_created: None }.into()
                 };
-                tooling_hooks::run_headless_app(main, windows, accessory, multi, args, scope)
+                tooling_hooks::run_headless_app(main, windows, accessory, multi, args, scope).map(Launch::Ran)
             }
             #[cfg(not(any(feature = "tooling", all(debug_assertions, feature = "devtools"), test)))]
             Err(StartError::Window(WITHOUT_TOOLING.into()))
@@ -405,10 +420,19 @@ impl<S: 'static> App<S> {
             if self.open && let Some(name) = args.scene.as_deref() {
                 resolve_scene(&self.spec, name).map_err(StartError::Headless)?;
             }
-            crate::window::run(self, args).map_err(StartError::Window)?;
-            Ok(None)
+            Ok(Launch::Loop { ready: crate::window::ready(self, args), _extra })
         }
     }
+}
+
+/// What `App::launch` came to.
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "android"), not(target_os = "ios")))]
+enum Launch {
+    /// Agent tooling rendered the app headless.
+    #[cfg_attr(not(any(feature = "tooling", all(debug_assertions, feature = "devtools"), test)), allow(dead_code))]
+    Ran(Option<&'static crate::tooling::HeadlessRun>),
+    /// Everything the event loop starts from. The extra arguments stay in scope while it runs.
+    Loop { ready: Box<crate::window::Ready>, _extra: Option<ExtraArgsGuard> },
 }
 
 impl<S: 'static> App<S> {

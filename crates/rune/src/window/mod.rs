@@ -138,7 +138,7 @@ pub(crate) use driver_bridge::DriverBridge;
 #[cfg(test)]
 pub(crate) use event_loop::finish_run;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-pub use event_loop::run;
+pub(crate) use event_loop::{Ready, ready, run_ready};
 pub(crate) use event_loop::run_windows;
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
 pub(crate) use file_drop::{DROP_SAMPLE, FileDrop, FileStep};

@@ -79,17 +79,28 @@ impl LaunchConfig {
     }
 }
 
+/// An app about to enter the event loop (`run_ready`).
 #[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
-pub fn run<S: 'static>(app: App<S>, args: Args) -> Result<(), String> {
+pub(crate) struct Ready {
+    factory: Factory,
+    args: Args,
+    config: LaunchConfig,
+    start_prewarm_init: Option<Box<dyn FnOnce()>>,
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+pub(crate) fn ready<S: 'static>(app: App<S>, args: Args) -> Box<Ready> {
     let config = LaunchConfig::for_app(&app);
     let start_prewarm_init = app.prewarm_init_starter();
     let key = app.primary_window_key().to_owned();
-    run_configured(
-        Box::new(move |_| vec![WindowSpec::from_app(key, app).into()]),
-        args,
-        config,
-        start_prewarm_init,
-    )
+    let factory: Factory = Box::new(move |_| vec![WindowSpec::from_app(key, app).into()]);
+    Box::new(Ready { factory, args, config, start_prewarm_init })
+}
+
+#[cfg(not(any(target_arch = "wasm32", target_os = "ios", target_os = "android")))]
+pub(crate) fn run_ready(ready: Box<Ready>) -> Result<(), String> {
+    let Ready { factory, args, config, start_prewarm_init } = *ready;
+    run_configured(factory, args, config, start_prewarm_init)
 }
 
 pub(crate) fn run_windows(factory: Factory, args: Args, options: crate::RunOptions, cpu_first: crate::CpuFirst) -> Result<(), String> {
