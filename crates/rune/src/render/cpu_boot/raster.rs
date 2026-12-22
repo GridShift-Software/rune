@@ -507,8 +507,12 @@ impl Painter<'_, '_> {
             // A segment holds for a run of rows, so it leaves a corner's square out whole. On a
             // row of its own only the few pixels the arc crosses need their distance taken.
             if let (Some(s), Some((o, bent))) = (&solid, &outline) && (py < bent.0 || py > bent.1) {
-                inside = centres(intersect(s.row(py), whole), r[0], r[2]);
-                touched = centres(o.touched(py, i.params[2].max(shader_consts::SOFT_MIN)), r[0], r[2]);
+                let soft = i.params[2].max(shader_consts::SOFT_MIN);
+                let mut row = s.row(py);
+                // An inner box too low for its radius rounds by less than the box's own corner.
+                if s.edges != o.edges { row = intersect(row, Solid { inset: soft, ..*o }.row(py)); }
+                inside = centres(intersect(row, whole), r[0], r[2]);
+                touched = centres(o.touched(py, soft), r[0], r[2]);
             }
             let (ia, ib) = inside;
             let c = if gradient_row {

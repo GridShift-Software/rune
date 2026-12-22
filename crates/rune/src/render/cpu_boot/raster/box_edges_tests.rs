@@ -25,6 +25,45 @@ fn one_pixel_at_a_time(i: &Instance) -> Vec<u8> {
     out
 }
 
+/// A border on some sides only leaves an inner box that may be too low for the box's radius, and
+/// so rounds by less than the box does.
+#[test]
+fn boxes_with_a_border_on_some_sides_match_the_shader() {
+    let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = |lo: f32, hi: f32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        lo + (hi - lo) * ((seed >> 40) as f32 / (1u64 << 24) as f32)
+    };
+    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
+    for case in 0..1500 {
+        let at = |v: f32| if case % 3 == 0 { v.round() } else { v };
+        let sides: [f32; 4] = if case == 0 {
+            [5.0, 0.0, 0.0, 0.0]
+        } else {
+            std::array::from_fn(|_| [0.0, 0.0, 1.0, at(next(0.0, 6.0))][next(0.0, 4.0) as usize % 4])
+        };
+        let i = Instance {
+            rect: if case == 0 { [2.0, 2.0, 150.0, 40.0] } else { [at(next(-3.0, 40.0)), at(next(-3.0, 30.0)), at(next(6.0, 110.0)), at(next(6.0, 60.0))] },
+            radii: if case == 0 { [20.0; 4] } else { std::array::from_fn(|_| [0.0, next(0.0, 12.0), next(0.0, 40.0), 999.0][next(0.0, 4.0) as usize % 4]) },
+            fill: [0.4, 0.1, 0.5, 1.0],
+            border: [0.2, 0.6, 0.1, 1.0],
+            params: [sides.iter().fold(0.0, |most, &w| w.max(most)), KIND_RECT, 0.0, 1.0],
+            uv: sides,
+            clip: NO_CLIP,
+            fade: [0; 4],
+        };
+        if !shade::has_sides(&i) { continue; }
+        let scene = Scene::new(std::slice::from_ref(&i), &atlas, &images, SIZE, CLEAR).srgb_blend(true);
+        let mut got = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+        paint(&scene, &mut Target::new(&mut got, SIZE.0, SIZE.1), 1).expect("paints the box");
+        let want = one_pixel_at_a_time(&i);
+        let off = got.iter().zip(&want).position(|(g, w)| g != w);
+        assert!(off.is_none(), "case {case} at byte {off:?}: {:?} {:?} sides {sides:?}", i.rect, i.radii);
+    }
+}
+
 #[test]
 fn edges_match_the_shader_for_every_box() {
     let mut seed = 0x9e37_79b9_7f4a_7c15u64;
