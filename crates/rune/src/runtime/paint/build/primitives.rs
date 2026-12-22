@@ -377,6 +377,7 @@ impl RuntimeCore {
                 rigid_shift: eff_shift,
                 rigid_gliding: pc_gliding,
                 snaps,
+                snap_off: snap_disabled,
                 radii,
                 sc, stroke_sc,
                 o,

@@ -43,6 +43,8 @@ pub(in crate::runtime) struct LeafBox {
     pub rigid_gliding: [bool; 2],
     /// Whether pixel snapping is active for this node.
     pub snaps: bool,
+    /// Whether the view turned pixel snapping off here (`El::pixel_snap(false)`).
+    pub snap_off: bool,
     pub radii: [f32; 4],
     pub sc: f32,
     /// Scale factor for vector shape stroke widths (`sc` normally, or the target DPI ratio

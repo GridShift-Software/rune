@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use crate::icon::Part;
 use crate::icon::dynamic::IconData;
 use crate::*;
 
@@ -432,7 +433,7 @@ impl TextSystem {
     ) -> Option<GlyphQuad> {
         let icon = icon::swapped(icon);
         let key_id = IconCacheKey::Static(std::ptr::from_ref(icon).addr());
-        self.icon_quad_inner(Some(icon), IconData::from_icon(icon), key_id, (px, size), origin, facing, stroke_scale)
+        self.icon_quad_inner(Some(icon), IconData::from_icon(icon), key_id, (px, size), (origin, Part::default()), facing, stroke_scale)
     }
 
     /// Like [`Self::icon_quad_sized_scaled`], for either a static or dynamic [`IconSource`].
@@ -451,9 +452,35 @@ impl TextSystem {
             IconSource::Static(ic) => self.icon_quad_sized_scaled(ic, sized, origin, facing, stroke_scale),
             IconSource::Dynamic(owned) => {
                 let key_id = IconCacheKey::Dynamic(owned.id());
-                self.icon_quad_inner(None, IconData::from_owned(owned), key_id, sized, origin, facing, stroke_scale)
+                self.icon_quad_inner(None, IconData::from_owned(owned), key_id, sized, (origin, Part::default()), facing, stroke_scale)
             }
         }
+    }
+
+    /// The atlas quad for `icon` drawn `size` device pixels across from anywhere in a pixel. The
+    /// drawing is covered where it lies, to an eighth of a pixel, and its quad stands on whole
+    /// ones, so the mask is copied and never sampled between its texels. The quad's `rect` is the
+    /// mask's canvas, up to a pixel larger than the icon.
+    #[doc(hidden)]
+    pub fn icon_quad_placed_source(
+        &mut self,
+        icon: &IconSource,
+        size: f32,
+        origin: [f32; 2],
+        facing: Facing,
+        stroke_scale: f32,
+    ) -> Option<GlyphQuad> {
+        let (whole, part) = Part::split(origin);
+        let [x, y] = part.px();
+        let px = (size + x.max(y) - 1.0 / 64.0).ceil().max(1.0) as u32;
+        let (fixed, data, key_id) = match icon {
+            IconSource::Static(ic) => {
+                let ic = icon::swapped(ic);
+                (Some(ic), IconData::from_icon(ic), IconCacheKey::Static(std::ptr::from_ref(ic).addr()))
+            }
+            IconSource::Dynamic(owned) => (None, IconData::from_owned(owned), IconCacheKey::Dynamic(owned.id())),
+        };
+        self.icon_quad_inner(fixed, data, key_id, (px, size), (whole, part), facing, stroke_scale)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -463,18 +490,21 @@ impl TextSystem {
         data: IconData<'_>,
         icon_key: IconCacheKey,
         (px, size): (u32, f32),
-        origin: [f32; 2],
+        (origin, part): ([f32; 2], Part),
         facing: Facing,
         stroke_scale: f32,
     ) -> Option<GlyphQuad> {
         // A mirrored drawing is cached apart, under the size's top bit; what the size falls short
-        // of the canvas, in 64ths of a pixel, under the seven bits below it.
-        let short = ((px as f32 - size) * 64.0).round().clamp(0.0, 63.0) as u32;
+        // of the canvas, in 64ths of a pixel, under the seven bits below it. A drawing that starts
+        // inside a pixel may fall short by up to two.
+        let most = if part == Part::default() { 63.0 } else { 127.0 };
+        let short = ((px as f32 - size) * 64.0).round().clamp(0.0, most) as u32;
         let (stroke_q, stroke_scale) = icon::stroke_scale::quantize(stroke_scale);
         let key = IconKey {
             icon: icon_key,
             size: px | (short << 24) | (u32::from(facing == Facing::Mirrored) << 31),
             stroke_scale: stroke_q,
+            part: part.bits(),
         };
         let size = px as f32 - short as f32 / 64.0;
         let entry = match self.atlas.icons.get(&key) {
@@ -485,8 +515,9 @@ impl TextSystem {
                 e
             }
             None => {
-                let hit = static_icon.and_then(|ic| self.cached_icon(ic, px, key));
-                match hit.unwrap_or_else(|| rasterize_icon(data, (px, size), facing, stroke_scale, &mut self.atlas)) {
+                // The masks an earlier launch saved are of drawings on whole pixels.
+                let hit = static_icon.filter(|_| key.part == 0).and_then(|ic| self.cached_icon(ic, px, key));
+                match hit.unwrap_or_else(|| rasterize_icon(data, (px, size), part, facing, stroke_scale, &mut self.atlas)) {
                     Rasterized::Placed(g) => {
                         self.atlas.icons.insert(key, Some(g));
                         Some(g)

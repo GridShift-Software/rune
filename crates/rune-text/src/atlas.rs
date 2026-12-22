@@ -64,6 +64,8 @@ pub(super) struct IconKey {
     pub(super) size: u32,
     /// Quantized `El::icon_stroke_scale` (`icon::stroke_scale::quantize`).
     pub(super) stroke_scale: u16,
+    /// How far into its first pixel the drawing starts (`icon::Part::bits`).
+    pub(super) part: u8,
 }
 
 #[derive(Clone, Copy)]

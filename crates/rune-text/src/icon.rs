@@ -249,17 +249,51 @@ pub enum Facing {
     Mirrored,
 }
 
-/// `icon` drawn `size` device pixels across (its viewBox's scale) on a `px` × `px` canvas,
-/// `px` the size rounded up, so an icon at a fractional size keeps its exact scale and its canvas
-/// lands 1:1 on the device grid, as Chromium paints an SVG at its scale from a snapped origin.
-pub(super) fn rasterize_icon(icon: dynamic::IconData<'_>, (px, size): (u32, f32), facing: Facing, stroke_scale: f32, atlas: &mut Atlas) -> Rasterized {
+/// How far into its canvas' first pixel an icon starts, across and down, in eighths of a pixel.
+/// Text moves in quarters; an eighth also holds every place that layout in half points gives at
+/// 100, 125, 150, 175 and 200 %. An icon that slides needs at most eight masks for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Part {
+    x: u8,
+    y: u8,
+}
+
+impl Part {
+    const STEPS: f32 = 8.0;
+
+    /// `origin` as the whole pixel it falls in and the part left over.
+    pub(super) fn split(origin: [f32; 2]) -> ([f32; 2], Part) {
+        let at = origin.map(|v| (v * Self::STEPS).round() / Self::STEPS);
+        let whole = at.map(f32::floor);
+        let eighths = |axis: usize| ((at[axis] - whole[axis]) * Self::STEPS) as u8;
+        (whole, Part { x: eighths(0), y: eighths(1) })
+    }
+
+    pub(super) fn px(self) -> [f32; 2] {
+        [f32::from(self.x) / Self::STEPS, f32::from(self.y) / Self::STEPS]
+    }
+
+    /// The atlas key's bits: zero for a drawing on whole pixels.
+    pub(super) fn bits(self) -> u8 {
+        self.x | (self.y << 3)
+    }
+}
+
+/// `icon` drawn `size` device pixels across (its viewBox's scale), `part` into a `px` × `px`
+/// canvas, `px` rounded up from both, so an icon at a fractional size keeps its exact scale and
+/// its canvas lands 1:1 on the device grid, as Chromium paints an SVG at its scale.
+pub(super) fn rasterize_icon(icon: dynamic::IconData<'_>, (px, size): (u32, f32), part: Part, facing: Facing, stroke_scale: f32, atlas: &mut Atlas) -> Rasterized {
     if px == 0 {
         return Rasterized::Empty;
     }
     if px.saturating_add(4) > super::ATLAS_SIZE {
         return Rasterized::Unplaced;
     }
-    let mut cov = icon_coverage_at(icon, px, size, Point::new(0.0, 0.0), stroke_scale);
+    let [mut x, y] = part.px();
+    if facing == Facing::Mirrored && part != Part::default() {
+        x = px as f32 - size - x;
+    }
+    let mut cov = icon_coverage_in(icon, px, size, Point::new(x, y), Point::new(0.0, 0.0), stroke_scale);
     if facing == Facing::Mirrored {
         cov.chunks_exact_mut(px as usize).for_each(<[u8]>::reverse);
     }
@@ -406,6 +440,11 @@ fn pop_layer(layers: &mut Vec<Layer>, acc: &mut [u8]) {
 /// animated icon fails hostile-input compilation it returns empty coverage rather than falling
 /// back to the static parser.
 fn icon_coverage_at(icon: dynamic::IconData<'_>, px: u32, size: f32, origin: Point, stroke_scale: f32) -> Vec<u8> {
+    icon_coverage_in(icon, px, size, Point::new(0.0, 0.0), origin, stroke_scale)
+}
+
+/// [`icon_coverage_at`] with the drawing's own top-left `inset` device pixels into the canvas.
+fn icon_coverage_in(icon: dynamic::IconData<'_>, px: u32, size: f32, inset: Point, origin: Point, stroke_scale: f32) -> Vec<u8> {
     if px == 0 || px > MAX_ICON_PX || icon.body.len() > 256 * 1024 {
         return Vec::new();
     }
@@ -426,7 +465,9 @@ fn icon_coverage_at(icon: dynamic::IconData<'_>, px: u32, size: f32, origin: Poi
     let mut layers: Vec<Layer> = Vec::new();
     let mut buf = vec![0u8; canvas_len];
     let vb_diag = dash::view_box_diagonal(vb);
-    let root = Scope { ctm: view_box::transform(vb, size), paints: true, group: None, layer: false };
+    let fit = view_box::transform(vb, size);
+    let ctm = Transform { x: fit.x + inset.x, y: fit.y + inset.y, ..fit };
+    let root = Scope { ctm, paints: true, group: None, layer: false };
     let mut scopes: Vec<Scope> = Vec::new();
     let mut elements = 0usize;
     let mut rest = icon.body;
@@ -672,6 +713,8 @@ fn numbers(s: &str) -> Vec<f32> {
 mod clip_tests;
 #[cfg(test)]
 mod dash_tests;
+#[cfg(test)]
+mod part_tests;
 #[cfg(test)]
 mod stroke_scale_tests;
 #[cfg(test)]

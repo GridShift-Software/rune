@@ -28,6 +28,7 @@ impl RuntimeCore {
             rigid,
             rigid_shift,
             snaps,
+            snap_off,
             sc,
             o,
             clip,
@@ -188,6 +189,15 @@ impl RuntimeCore {
                     clip,
                     fade: crate::render::pack_fade(fade, clip, clip),
                 });
+            }
+        // With snapping off, an icon that isn't scaled or turned stands where its box does: its
+        // mask is covered from that part of a pixel, where one made for a whole pixel would blur.
+        } else if snap_off && exact > 1e-4 && cover.is_none() && scale_motion == ScaleMotion::Still
+            && turn == 0.0 && !rotating && (sc - 1.0).abs() < 1e-5
+        {
+            let at = [r_exact[0] + (w_exact - exact) * 0.5, r_exact[1] + (h_exact - exact) * 0.5];
+            if let Some(q) = self.text.icon_quad_placed_source(ic, exact, at, facing, stroke_scale) {
+                self.push_icon(icon_inst(&q, [q.rect[0], q.rect[1]], q.rect[2], 0.0, premul(color, o, srgb), clip, fade));
             }
         } else if drawn > 1e-4 && let Some(q) = self.text.icon_quad_facing_scaled_source(ic, px, pos, facing, stroke_scale) {
             let inst = if rotating {
