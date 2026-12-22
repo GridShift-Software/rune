@@ -1,9 +1,10 @@
 //! Bindings extracted from `windows-sys` 0.61.2.
 
-crate::link::link!("advapi32.dll" "system" {
+// The API set leads to kernelbase, which every process has. advapi32 only forwards to it, and
+// loads msvcrt and sechost as well.
+crate::link::link!("api-ms-win-core-registry-l1-1-0.dll" "system" {
     pub fn RegCloseKey(hkey: HKEY) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegCreateKeyExW(hkey: HKEY, lpsubkey: crate::core::PCWSTR, reserved: u32, lpclass: crate::core::PCWSTR, dwoptions: REG_OPEN_CREATE_OPTIONS, samdesired: REG_SAM_FLAGS, lpsecurityattributes: *const crate::Win32::Security::SECURITY_ATTRIBUTES, phkresult: *mut HKEY, lpdwdisposition: *mut REG_CREATE_KEY_DISPOSITION) -> crate::Win32::Foundation::WIN32_ERROR;
-    pub fn RegDeleteKeyW(hkey: HKEY, lpsubkey: crate::core::PCWSTR) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegDeleteTreeW(hkey: HKEY, lpsubkey: crate::core::PCWSTR) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegDeleteValueW(hkey: HKEY, lpvaluename: crate::core::PCWSTR) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegEnumKeyExW(hkey: HKEY, dwindex: u32, lpname: crate::core::PWSTR, lpcchname: *mut u32, lpreserved: *const u32, lpclass: crate::core::PWSTR, lpcchclass: *mut u32, lpftlastwritetime: *mut crate::Win32::Foundation::FILETIME) -> crate::Win32::Foundation::WIN32_ERROR;
@@ -12,6 +13,10 @@ crate::link::link!("advapi32.dll" "system" {
     pub fn RegQueryInfoKeyW(hkey: HKEY, lpclass: crate::core::PWSTR, lpcchclass: *mut u32, lpreserved: *const u32, lpcsubkeys: *mut u32, lpcbmaxsubkeylen: *mut u32, lpcbmaxclasslen: *mut u32, lpcvalues: *mut u32, lpcbmaxvaluenamelen: *mut u32, lpcbmaxvaluelen: *mut u32, lpcbsecuritydescriptor: *mut u32, lpftlastwritetime: *mut crate::Win32::Foundation::FILETIME) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegQueryValueExW(hkey: HKEY, lpvaluename: crate::core::PCWSTR, lpreserved: *const u32, lptype: *mut REG_VALUE_TYPE, lpdata: *mut u8, lpcbdata: *mut u32) -> crate::Win32::Foundation::WIN32_ERROR;
     pub fn RegSetValueExW(hkey: HKEY, lpvaluename: crate::core::PCWSTR, reserved: u32, dwtype: REG_VALUE_TYPE, lpdata: *const u8, cbdata: u32) -> crate::Win32::Foundation::WIN32_ERROR;
+});
+
+crate::link::link!("advapi32.dll" "system" {
+    pub fn RegDeleteKeyW(hkey: HKEY, lpsubkey: crate::core::PCWSTR) -> crate::Win32::Foundation::WIN32_ERROR;
 });
 
 pub type HKEY = *mut ::core::ffi::c_void;
