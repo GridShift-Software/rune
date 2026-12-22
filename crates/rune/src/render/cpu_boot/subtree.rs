@@ -2,7 +2,7 @@
 
 use super::bin::Bins;
 use super::pool::Pool;
-use super::{Scene, Target, fill, raster};
+use super::{Scene, Target, fill, raster, spread};
 
 struct PoolExec<'p> {
     pool: &'p Pool,
@@ -75,6 +75,9 @@ pub(crate) fn paint_prepared_subtree_pixels(
         }
     }
 
+    // As `CpuPainter` paints it: a fade that belongs to each paint goes into them first.
+    let mut own = Vec::new();
+    let scene = if spread::spread(scene.instances, &mut own) { scene.with_instances(&own) } else { scene };
     let bins = Bins::of(&scene);
     let tiles: Vec<u32> = (0..bins.tile_count() as u32).collect();
     let mut buf = vec![0u8; (w as usize) * (h as usize) * 4];

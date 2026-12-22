@@ -716,6 +716,9 @@ fn paint_impl(
     if let Some(why) = scene.blocking_needs_gpu() { return Err(why); }
     check_target(scene, target)?;
     let start = crate::time::now();
+    let mut own = Vec::new();
+    let each = spread::spread(scene.instances, &mut own).then(|| scene.with_instances(&own));
+    let scene = each.as_ref().unwrap_or(scene);
     let bins = bin::Bins::of(scene);
     let binned = crate::time::now();
     let tiles: Vec<u32> = (0..bins.tile_count() as u32).collect();

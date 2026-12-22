@@ -72,6 +72,16 @@ fn a_fading_page_paints_as_its_paints_faded_one_by_one() {
 }
 
 #[test]
+fn a_picture_of_a_fading_page_is_what_the_window_shows() {
+    let frame = within(fading(0.5, NO_CLIP, 0.0), page(0.0));
+    let (atlas, images) = (Atlas::new(), ImageAtlas::default());
+    let scene = Scene::new(&frame, &atlas, &images, SIZE, [0.0, 0.0, 0.0, 1.0]).srgb_blend(true);
+    let mut once = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+    super::super::paint(&scene, &mut Target::new(&mut once, SIZE.0, SIZE.1), 1).expect("the CPU paints it");
+    assert!(once == alone(&frame));
+}
+
+#[test]
 fn a_frame_without_such_a_layer_is_not_copied() {
     let mut out = Vec::new();
     assert!(!spread(&page(0.0), &mut out));
