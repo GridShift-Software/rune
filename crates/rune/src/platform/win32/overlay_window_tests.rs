@@ -6,16 +6,16 @@ use std::rc::Rc;
 use rune_win32::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GetForegroundWindow, GetWindowInfo, SW_SHOWNOACTIVATE, SendMessageW, ShowWindow,
-    WINDOWINFO, WM_NCACTIVATE, WS_ACTIVECAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    DestroyWindow, GWL_EXSTYLE, GetForegroundWindow, GetWindowInfo, GetWindowLongPtrW, SW_SHOWNOACTIVATE, SendMessageW, ShowWindow,
+    WINDOWINFO, WM_NCACTIVATE, WS_ACTIVECAPTION, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use winit::platform::windows::{
     Win32ChromeHook, Win32Next, create_standalone_hwnd, set_hwnd_chrome_hook, set_hwnd_overlay_hook,
 };
 
-use super::{Input, OverlayHook, sync_nc_active};
+use super::{Input, OverlayHook, OverlayWindow, sync_nc_active};
 use crate::input::pointer_observer::FollowMode;
-use crate::{OverlayInput, OverlayLevel};
+use crate::{KeyPolicy, OverlayInput, OverlayLevel, OverlaySupport};
 
 #[derive(Default)]
 struct LowerProbe {
@@ -255,6 +255,57 @@ fn win32_message_hook_sees_messages_first_and_answers_or_passes_them() {
         "the hook sees both messages with their handle and parameters",
     );
     assert_eq!(*lower.borrow(), vec![PASSED], "an answered message never reaches Rune's own handling");
+    // SAFETY: destroys the test window owned by this thread.
+    unsafe { DestroyWindow(hwnd) };
+}
+
+#[test]
+fn a_frame_keeps_the_clicks_a_window_takes() {
+    const EVERYWHERE: [f32; 4] = [-1e6, -1e6, 2e6, 2e6];
+    let raw = create_standalone_hwnd(WS_POPUP, WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, [40, 40, 200, 120], false)
+        .expect("create_standalone_hwnd failed");
+    let hwnd = raw as HWND;
+    // SAFETY: reads a style of a live hidden window owned by this thread.
+    let through = || unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT != 0 };
+    let window = OverlayWindow {
+        watch: None,
+        wake: None,
+        input: Rc::new(Input {
+            hwnd,
+            regions: RefCell::default(),
+            scale: Cell::new(1.0),
+            clicks: RefCell::default(),
+            captured: Cell::new(false),
+            visible: Cell::new(true),
+            input: Cell::new(OverlayInput::All),
+            follow: Cell::new(FollowMode::None),
+            level: OverlayLevel::Status,
+            fading: Cell::new(false),
+            backdrop_active: Cell::new(false),
+            destroyed: Cell::new(false),
+            message: None,
+        }),
+        observing: false,
+        exclusion: OverlaySupport::Unknown,
+        keys: KeyPolicy::None,
+        layered_cpu: true,
+    };
+
+    window.input.switch(false);
+    window.set_regions(&[], 1.5);
+    assert!(!through(), "a window that takes every click has no use for regions");
+    assert_eq!(window.input.scale.get(), 1.5);
+    window.fade(100);
+    window.set_regions(&[EVERYWHERE], 1.5);
+    assert!(through(), "clicks pass through one that fades out");
+
+    window.input.fading.set(false);
+    window.input.input.set(OverlayInput::Regions);
+    window.set_regions(&[EVERYWHERE], 1.0);
+    assert!(!through(), "clicks land in a region");
+    window.set_regions(&[], 1.0);
+    assert!(through(), "and pass by outside them");
+    drop(window);
     // SAFETY: destroys the test window owned by this thread.
     unsafe { DestroyWindow(hwnd) };
 }

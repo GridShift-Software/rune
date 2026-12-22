@@ -1,0 +1,1 @@
+- A Windows overlay that takes every click (`OverlayInput::All`) no longer reads the pointer's position in each frame it draws.

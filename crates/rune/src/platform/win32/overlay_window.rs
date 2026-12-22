@@ -52,17 +52,19 @@ impl Input {
             _ => false,
         })
     }
-    #[allow(unsafe_code)]
+    /// Whether `hit` is true of every point.
+    fn hit_anywhere(&self) -> bool { self.input.get() == OverlayInput::All && !self.fading.get() }
     fn observe(&self, point: POINT) {
-        if !self.visible.get() { return; }
-        let local = self.local(point);
-        {
-            // SAFETY: `self.hwnd` is a live window owned by this thread; `GWL_EXSTYLE` toggles `WS_EX_TRANSPARENT`.
-            unsafe {
-                let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32;
-                let next = if self.hit(local) { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
-                if next != style { SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, next as isize); }
-            }
+        if self.visible.get() { self.switch(self.hit(self.local(point))); }
+    }
+    /// Lets clicks land on the window, or go through it.
+    #[allow(unsafe_code)]
+    fn switch(&self, lands: bool) {
+        // SAFETY: `self.hwnd` is a live window owned by this thread; `GWL_EXSTYLE` toggles `WS_EX_TRANSPARENT`.
+        unsafe {
+            let style = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32;
+            let next = if lands { style & !WS_EX_TRANSPARENT } else { style | WS_EX_TRANSPARENT };
+            if next != style { SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, next as isize); }
         }
     }
 }
@@ -253,6 +255,12 @@ impl OverlayWindow {
     pub fn set_regions(&self, regions: &[[f32; 4]], scale: f32) {
         self.input.scale.set(scale);
         if self.input.regions.borrow().as_slice() != regions { *self.input.regions.borrow_mut() = regions.to_vec(); }
+        // Each frame drawn comes through here, and this window's answer is the same wherever the
+        // pointer is.
+        if self.watch.is_none() && self.input.hit_anywhere() {
+            if self.input.visible.get() { self.input.switch(true); }
+            return;
+        }
         self.sync_watch_geometry();
         if let Some((x, y)) = self.current_pointer() {
             self.input.observe(POINT { x, y });
