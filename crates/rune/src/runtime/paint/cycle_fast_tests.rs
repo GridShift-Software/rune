@@ -28,6 +28,34 @@ fn assert_instances_byte_eq<S: 'static>(a: &Runtime<S>, b: &Runtime<S>, label: &
     );
 }
 
+/// A step draws the letters of the last frame where they lay. Once a trim has given their page up,
+/// an ordinary frame has to find them new places first.
+#[test]
+fn a_loop_waits_for_a_frame_when_places_were_given_up() {
+    const DT: f64 = 1.0 / 60.0;
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col()
+            .size(200.0, 60.0)
+            .child(text("Beside a loop").font(TextStyle::new(14.0, 500.0)).color(rgb(1.0, 1.0, 1.0)))
+            .child(el().key("spinner").size(16.0, 16.0).fill(rgb(0.9, 0.3, 0.2)).a11y_hidden().cycle(crate::Cycle {
+                period: 1.0,
+                phase: 0.0,
+                stops: &[(0.0, 0.25), (0.5, 1.0), (1.0, 0.25)],
+                still: 0.5,
+                fps: crate::Cycle::DISPLAY_RATE,
+            }))
+    }
+    let mut rt = Runtime::new((), view, (200.0, 60.0), Env::new(true, 1.0));
+    enable_virtual_loop_step(&mut rt);
+    rt.frame(0.0);
+    rt.frame(DT);
+    assert!(rt.core_mut().loop_step(DT).is_ok());
+    rt.core_mut().forget_placed_text();
+    assert_eq!(rt.core_mut().loop_step(DT), Err("places given up"));
+    rt.frame(DT);
+    assert!(rt.core_mut().loop_step(DT).is_ok(), "and it steps again after that frame");
+}
+
 #[test]
 fn loop_step_patches_opacity_track_isolated_layer_bit_exact() {
     const DT: f64 = 1.0 / 60.0;

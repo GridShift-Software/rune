@@ -377,8 +377,9 @@ impl RuntimeCore {
     }
 
     /// Kept paint places text by its atlas slots, and an evicted page has given them up: the next
-    /// frame places all of it anew.
-    fn forget_placed_text(&mut self) {
+    /// frame places all of it anew. Text in flight carries copies of such places, so it lands.
+    pub(in crate::runtime) fn forget_placed_text(&mut self) {
+        self.motion.clear_flights();
         self.paint.keep.cycles.bump_paint();
         self.paint.keep.invalidate();
         self.paint.fast.invalidate_idle();

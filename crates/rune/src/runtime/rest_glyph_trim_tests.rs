@@ -258,3 +258,19 @@ fn reclaim_idle_pages_invalidates_paint_keep_cycles_and_idle_stamp_for_loop_only
     assert_eq!(rt.core().paint.fast.idle_build_skips, skips_before_rest);
     assert_eq!(rt.paint_keep_mismatches(), 0);
 }
+
+/// A text in flight carries the places its letters had when it left. When a trim gives their page
+/// up it lands at once: its destination draws the text.
+#[test]
+fn text_in_flight_lands_when_its_page_is_given_up() {
+    fn view(_: &(), _: &mut Cx<()>) -> El {
+        col().size(200.0, 60.0).child(text("Landed").key("there").color(Color::WHITE))
+    }
+    let mut rt = Runtime::new((), view, (200.0, 60.0), Env::new(true, 1.0));
+    rt.frame(0.0);
+    let from = rune_motion::Rect::new(0.0, 0.0, 40.0, 12.0);
+    let flight = crate::flight::TextFlight::new("here".into(), "there".into(), from, [0.0, 0.0, 200.0, 60.0], Vec::new(), 1.0, 0.0);
+    rt.core_mut().motion.flights_mut().push(flight);
+    rt.core_mut().forget_placed_text();
+    assert_eq!(rt.core().text_flight_count(), 0);
+}
