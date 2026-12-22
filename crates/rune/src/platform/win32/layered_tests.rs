@@ -243,3 +243,27 @@ fn seam_errors_propagate_cleanly_for_fallback() {
     assert!(err.contains("Winlogon"));
     assert!(!presenter.has_presented());
 }
+
+#[test]
+fn the_present_after_a_failed_one_brings_the_whole_window() {
+    for fading in [false, true] {
+        let mut presenter = LayeredPresenter::new(FakeLayeredSeam::default());
+        presenter.ensure_surface((64, 64)).unwrap();
+        assert!(presenter.present_frame(1, (0, 0), (64, 64), 255, &[[0, 0, 64, 64]]).unwrap());
+
+        presenter.seam.fail_update = Some("Winlogon desktop".into());
+        if fading {
+            presenter.present_fade(1, (0, 0), 128).unwrap_err();
+        } else {
+            presenter.present_frame(1, (0, 0), (64, 64), 255, &[[4, 4, 8, 8]]).unwrap_err();
+        }
+        assert!(!presenter.shows((64, 64)), "the window still shows the picture before");
+
+        // The surface holds the lost pixels already, so the painter names other ones, or none.
+        presenter.seam.fail_update = None;
+        assert!(presenter.present_frame(1, (0, 0), (64, 64), 255, &[]).unwrap());
+        assert_eq!(presenter.seam().updates.last().unwrap().1.dirty, None);
+        assert!(presenter.shows((64, 64)));
+        assert!(!presenter.present_frame(1, (0, 0), (64, 64), 255, &[]).unwrap(), "once is enough");
+    }
+}

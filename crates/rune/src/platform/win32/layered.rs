@@ -318,8 +318,8 @@ pub(crate) trait LayeredSeam {
 /// Retained layered-window surface and presentation tracker generic over [`LayeredSeam`].
 ///
 /// Reuses the allocated surface across frames with zero heap allocations while shown, enforces
-/// full-window `prcDirty = NULL` on first present, resize, DPI change, show after hide, or fade
-/// alpha changes, and releases the backing surface when hidden.
+/// full-window `prcDirty = NULL` on first present, resize, DPI change, show after hide, fade
+/// alpha changes, or after a present that failed, and releases the backing surface when hidden.
 pub(crate) struct LayeredPresenter<S: LayeredSeam> {
     seam: S,
     surface: Option<S::Surface>,
@@ -427,6 +427,8 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
         let Some(update) = layered_update(origin, size, alpha, full, dirty_rects) else {
             return Ok(false);
         };
+        // Until a present succeeds the window lacks pixels that later dirty rects do not name.
+        self.needs_full_present = true;
         self.seam.update_layered(hwnd, surface, update)?;
         self.needs_full_present = false;
         self.last_presented_size = Some(size);
@@ -453,6 +455,7 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
         let Some(update) = layered_update(origin, size, alpha, true, &[]) else {
             return Ok(false);
         };
+        self.needs_full_present = true;
         self.seam.update_layered(hwnd, surface, update)?;
         self.last_alpha = alpha;
         self.needs_full_present = false;
