@@ -62,6 +62,11 @@ impl OverlayCore {
         #[cfg(target_os = "windows")]
         if let Some(cpu) = &self.cpu {
             let active = self.poll_pace_active();
+            // A frame that waits for its tick settles what falls due before it: turning the loop for
+            // that would draw nothing.
+            if active && self.dirty && let Some(tick) = self.taken_until() {
+                return Some(tick);
+            }
             return cpu.first_wake.deadline(rt).filter(|_| active).or_else(|| cpu.poll_pace.deadline_for(rt, active));
         }
         #[cfg(any(

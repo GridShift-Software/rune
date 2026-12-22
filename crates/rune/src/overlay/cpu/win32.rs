@@ -26,8 +26,8 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) first_wake: crate::window::poll_pace::FirstWake,
     /// When a frame last changed what is on the screen.
     pub(in crate::overlay) shown_at: Option<crate::time::Instant>,
-    /// A rest was asked for and waits for the frame that starts the overlay over.
-    pub(in crate::overlay) starts_over: bool,
+    /// A rest was asked for and waits for a frame that waits for its tick.
+    pub(in crate::overlay) rest_waits: bool,
     /// The most instances a frame had since the overlay last started over.
     pub(in crate::overlay) most_drawn: usize,
     /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
@@ -45,6 +45,8 @@ impl CpuOverlay {
     fn grid(&self) -> Option<crate::window::poll_pace::VSyncGrid> {
         self.poll_pace.previous_grid().or(self.pace_grid)
     }
+
+    fn note_painted(&mut self) { self.most_drawn = self.most_drawn.max(self.engine.painted()); }
 
     /// Whether the refresh that ends at the tick `next` has its frame.
     fn refresh_is_taken(&self, next: crate::time::Instant) -> bool {
@@ -236,7 +238,7 @@ impl OverlayCore {
             poll_pace: crate::window::poll_pace::PollPace::default(),
             first_wake: crate::window::poll_pace::FirstWake::default(),
             shown_at: None,
-            starts_over: false,
+            rest_waits: false,
             most_drawn: 0,
             pace_grid: None,
             monitor_rate: None,
@@ -348,7 +350,9 @@ impl OverlayCore {
             let Some(cpu) = self.cpu.as_mut() else { return true };
             let size = cpu.size;
             let again = cpu.engine.record(app, size);
-            (cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, 255, app.rt_mut()), again)
+            let outcome = cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, 255, app.rt_mut());
+            cpu.note_painted();
+            (outcome, again)
         };
         match outcome {
             CpuPaintOutcome::Presented { degraded, .. } | CpuPaintOutcome::Unchanged { degraded } => {
@@ -499,6 +503,17 @@ impl OverlayCore {
         self.meter.set_pacing(crate::Pacing::Unpaced);
     }
 
+    /// The tick the next frame of a motion comes at, the engine's own or a poll's.
+    fn next_tick(&self) -> Option<crate::time::Instant> {
+        self.backoff.deadline().into_iter().chain(self.cpu.as_ref().and_then(|cpu| cpu.poll_pace.tick())).min()
+    }
+
+    /// That tick, if a frame asked for now waits for it: a refresh gets one frame while something
+    /// moves.
+    pub(in crate::overlay) fn taken_until(&self) -> Option<crate::time::Instant> {
+        self.next_tick().filter(|next| self.cpu.as_ref().is_some_and(|cpu| cpu.refresh_is_taken(*next)))
+    }
+
     /// Draws one frame on the Windows CPU layered path and paces animating frames via
     /// `PollPace` + `vsync_grid` (stopping all wakes when idle). Always returns `false` so the
     /// event loop sleeps until the next vblank tick instead of spinning `ControlFlow::Poll`.
@@ -516,12 +531,10 @@ impl OverlayCore {
             || app.rt().has_input_waiting()
             || app.rt().has_pending_after_presented()
             || self.after_committed.has_waiting_commit();
-        // The tick the next frame of a motion comes at, the engine's own or a poll's.
-        let tick = self.backoff.deadline().into_iter().chain(self.cpu.as_ref().and_then(|cpu| cpu.poll_pace.tick())).min();
         let gate = frame::Gate {
             prewarm: false, occluded: false, awaiting_frame: false,
             dirty, idle: self.idle,
-            retry: tick.filter(|next| !dirty || self.cpu.as_ref().is_none_or(|cpu| cpu.refresh_is_taken(*next))),
+            retry: if dirty { self.taken_until() } else { self.next_tick() },
             missed_this_turn: self.turn_frame.missed(),
             held: self.frame_hold.is_holding(),
         };
@@ -562,9 +575,10 @@ impl OverlayCore {
             let Some(cpu) = self.cpu.as_mut() else { return false };
             let size = cpu.size;
             let again = cpu.engine.record(app, size);
-            (cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, alpha, app.rt_mut()), again)
+            let outcome = cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, alpha, app.rt_mut());
+            cpu.note_painted();
+            (outcome, again)
         };
-        if let Some(cpu) = self.cpu.as_mut() { cpu.most_drawn = cpu.most_drawn.max(cpu.engine.painted()); }
         let mut presented = false;
         let mut committed = false;
         match outcome {

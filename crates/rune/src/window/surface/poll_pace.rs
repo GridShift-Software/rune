@@ -222,6 +222,7 @@ impl PollPace {
     }
 
     /// The tick a poll that keeps asking gets its next frame at. `None` when none is waited for.
+    #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
     pub(crate) fn tick(&self) -> Option<Instant> {
         match *self {
             PollPace::Armed { at, .. } => Some(at),

@@ -163,18 +163,19 @@ impl OverlayCore {
         let mut rests = app.rt().take_cold_trim();
         #[cfg(target_os = "windows")]
         if self.has_cpu() {
-            if rests && let Some(cpu) = self.cpu.as_mut().filter(|cpu| cpu.most_drawn > cpu.engine.painted() * 2) {
+            rests |= self.cpu.as_mut().is_some_and(|cpu| std::mem::take(&mut cpu.rest_waits));
+            // While something moves, a frame waits for its tick, and the rest for the frame: only
+            // that shows how much of the view is left.
+            let waits = |core: &Self| core.dirty && core.presence.drawing();
+            if rests && !waits(self) && let Some(cpu) = self.cpu.as_mut().filter(|cpu| cpu.most_drawn > cpu.engine.painted() * 2) {
                 cpu.most_drawn = 0;
                 app.rt_mut().release_hidden();
                 self.dirty = true;
                 self.draw_cpu(app, event_loop);
             }
-            // While something moves, that frame waits for its tick, and the rest for the frame.
-            let held = self.dirty && self.presence.drawing();
-            if let Some(cpu) = &mut self.cpu {
-                rests |= cpu.starts_over;
-                cpu.starts_over = rests && held;
-                rests &= !held;
+            if rests && waits(self) && let Some(cpu) = &mut self.cpu {
+                cpu.rest_waits = true;
+                rests = false;
             }
         }
         if !rests {
