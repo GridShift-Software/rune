@@ -3,7 +3,7 @@
 
 use std::fmt::{Debug, Formatter};
 use std::ptr;
-use std::sync::{Arc, atomic::Ordering};
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Duration;
 
 use rune_core::com::{ComPtr, HResult};
@@ -95,8 +95,9 @@ pub struct Adapter {
 impl Adapter {
     /// Creates a new Windows platform adapter.
     ///
-    /// Must be called before handling `WM_GETOBJECT` so UI Automation initializes ahead of any
-    /// nested `WM_GETOBJECT` query.
+    /// [`init_uia`] must run before the window's first `WM_GETOBJECT` reaches
+    /// [`Self::handle_wm_getobject`], with no borrow of the adapter held: it can send the window
+    /// another one.
     pub fn new(
         hwnd: HWND,
         is_window_focused: bool,
@@ -304,8 +305,6 @@ impl Adapter {
         if objid < 0 && objid != UiaRootObjectId && objid != OBJID_CLIENT {
             return None;
         }
-        // UI Automation starts on the first request from a client rather than with the window:
-        // until something asks, the window holds none of UIA's tables (4.6 ms of start-up).
         init_uia();
 
         let now = now();
@@ -538,7 +537,14 @@ impl Drop for Adapter {
     }
 }
 
-pub(crate) fn init_uia() {
+/// Starts UI Automation for the process, once: 4.6 ms and its tables. A host waits for the first
+/// `WM_GETOBJECT` with it, or for the window when a screen reader is known to run.
+pub fn init_uia() {
+    static STARTED: AtomicBool = AtomicBool::new(false);
+    // Starting it can send this thread's windows `WM_GETOBJECT`, whose handler comes back here.
+    if STARTED.swap(true, Ordering::Relaxed) {
+        return;
+    }
     // SAFETY: `UiaLookupId` initializes UI Automation before this thread hands it a provider.
     unsafe {
         UiaLookupId(

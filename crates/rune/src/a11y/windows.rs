@@ -9,9 +9,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use rune_a11y::windows::{HWND, LRESULT};
+use rune_win32::Win32::UI::Accessibility::UiaRootObjectId;
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, IsIconic, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_GETOBJECT,
+    GetForegroundWindow, IsIconic, OBJID_CLIENT, WA_INACTIVE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_GETOBJECT,
     WM_KILLFOCUS, WM_SETFOCUS, WM_SETTINGCHANGE, WM_SYSCOLORCHANGE, WM_THEMECHANGED,
 };
 use winit::platform::windows::{
@@ -491,6 +492,11 @@ impl Win32A11yHook for A11yHook {
         let shared = &self.0;
         match message {
             WM_GETOBJECT => {
+                // Before the adapter is borrowed: starting UI Automation can send this window
+                // another `WM_GETOBJECT`, which has to find the adapter free to be answered.
+                if matches!(lparam as i32, UiaRootObjectId | OBJID_CLIENT) {
+                    rune_a11y::windows::init_uia();
+                }
                 flush_pending_focus(shared, hwnd, &sample_focus, &mut raise_events);
                 let result = handle_wm_getobject_with(
                     shared,
@@ -530,6 +536,10 @@ impl Win32A11yHook for A11yHook {
 impl Adapter {
     pub(super) fn new(window: &winit::window::Window, activation: Activation, actions: Actions) -> Option<Self> {
         let hwnd = window.win32_hwnd()?;
+        // Nobody else needs it before something asks for the window's tree.
+        if crate::platform::win32::screen_reader() {
+            rune_a11y::windows::init_uia();
+        }
         let shared = Rc::new(SharedState::new(hwnd, sample_focus(hwnd), activation, actions));
         let hook: Rc<dyn Win32A11yHook> = Rc::new(A11yHook(Rc::clone(&shared)));
         if !window.set_win32_a11y_hook(Some(hook)) {
