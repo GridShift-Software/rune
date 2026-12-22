@@ -356,6 +356,11 @@ impl<S: LayeredSeam> LayeredPresenter<S> {
         self.has_presented
     }
 
+    /// Whether the window shows the surface as the last present left it, at `size`.
+    pub(crate) fn shows(&self, size: (u32, u32)) -> bool {
+        self.surface.is_some() && !self.needs_full_present && self.last_presented_size == Some(size)
+    }
+
     #[cfg(test)]
     pub(crate) fn last_alpha(&self) -> u8 {
         self.last_alpha

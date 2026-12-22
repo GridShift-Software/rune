@@ -460,6 +460,7 @@ pub struct OverlaySpec<T: 'static> {
     pub on_created: Option<Box<dyn FnMut(OverlayCreated)>>,
     pub(crate) on_availability: Option<fn(&mut T, crate::Availability, &mut crate::Tx)>,
     pub(crate) poll: Option<fn(&mut T, f64, &mut crate::Tx) -> bool>,
+    pub(crate) scene_paint: Option<fn(&mut T, &mut crate::ScenePaint<'_>) -> bool>,
     pub(crate) compositor: Option<Box<dyn crate::compose::Compositor<T>>>,
     pub(crate) setup: Option<fn(&mut T, crate::Waker)>,
     pub(crate) runtime: crate::app::RuntimeConfig<T>,

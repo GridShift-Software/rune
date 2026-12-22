@@ -163,8 +163,7 @@ impl OverlayCore {
         let mut rests = app.rt().take_cold_trim();
         #[cfg(target_os = "windows")]
         if self.has_cpu() {
-            let drawn = app.rt().instances.len();
-            if rests && let Some(cpu) = self.cpu.as_mut().filter(|cpu| cpu.most_drawn > drawn * 2) {
+            if rests && let Some(cpu) = self.cpu.as_mut().filter(|cpu| cpu.most_drawn > cpu.engine.painted() * 2) {
                 cpu.most_drawn = 0;
                 app.rt_mut().release_hidden();
                 self.dirty = true;

@@ -210,6 +210,17 @@ impl CpuPainter {
     #[inline]
     pub(crate) fn has_retained_size(&self, size: (u32, u32)) -> bool { !self.hashes.is_empty() && self.size == size }
 
+    /// Whether the buffer holds a frame of `size` whose instances began with `first`, painted from
+    /// an atlas that has dropped nothing since it counted `resets`.
+    #[cfg_attr(not(any(target_os = "windows", test)), allow(dead_code))]
+    pub(crate) fn began_with(&self, first: &[crate::render::Instance], size: (u32, u32), resets: u64) -> bool {
+        let bytes = bytemuck::cast_slice::<crate::render::Instance, u8>;
+        self.has_retained_size(size)
+            && self.resets == resets
+            && (first.is_empty()
+                || self.prev.as_ref().and_then(|p| p.instances.get(..first.len())).is_some_and(|old| bytes(old) == bytes(first)))
+    }
+
     /// Syncs retained `El::cache()` `(node_id, signature)` entries into `out`
     /// (`Atlas::resident_caches`) for pan/zoom elision, matching `Renderer::sync_resident_caches`.
     #[cfg_attr(not(any(target_os = "windows", target_os = "linux", target_arch = "wasm32", test)), allow(dead_code))]

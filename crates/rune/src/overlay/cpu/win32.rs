@@ -344,10 +344,11 @@ impl OverlayCore {
             self.fallback_from_cpu_layered(app, event_loop, true, "overlay window has no HWND".into());
             return !self.cpu_layered_failed;
         };
-        let outcome = {
+        let (outcome, again) = {
             let Some(cpu) = self.cpu.as_mut() else { return true };
             let size = cpu.size;
-            cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, 255, app.rt_mut())
+            let again = cpu.engine.record(app, size);
+            (cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, 255, app.rt_mut()), again)
         };
         match outcome {
             CpuPaintOutcome::Presented { degraded, .. } | CpuPaintOutcome::Unchanged { degraded } => {
@@ -379,7 +380,7 @@ impl OverlayCore {
         self.note_presented(submitted);
         if let Some(cpu) = self.cpu.as_mut() { cpu.shown_at = Some(submitted); }
         self.dirty = false;
-        self.idle = frame::idle_after(app.rt(), animating, None);
+        self.idle = !again && frame::idle_after(app.rt(), animating, None);
         self.runtime_idle = self.idle;
         self.pace_cpu_after_present(submitted);
         self.deliver_layered_presented(app, after_ids);
@@ -553,12 +554,13 @@ impl OverlayCore {
             return false;
         };
         let prev_degraded = self.cpu.as_ref().and_then(|c| c.engine.active_degraded());
-        let outcome = {
+        let (outcome, again) = {
             let Some(cpu) = self.cpu.as_mut() else { return false };
             let size = cpu.size;
-            cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, alpha, app.rt_mut())
+            let again = cpu.engine.record(app, size);
+            (cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, alpha, app.rt_mut()), again)
         };
-        if let Some(cpu) = self.cpu.as_mut() { cpu.most_drawn = cpu.most_drawn.max(app.rt().instances.len()); }
+        if let Some(cpu) = self.cpu.as_mut() { cpu.most_drawn = cpu.most_drawn.max(cpu.engine.painted()); }
         let mut presented = false;
         let mut committed = false;
         match outcome {
@@ -624,7 +626,7 @@ impl OverlayCore {
             }
         }
         self.dirty = false;
-        self.idle = frame::idle_after(app.rt(), animating, None);
+        self.idle = !again && frame::idle_after(app.rt(), animating, None);
         self.runtime_idle = self.idle;
         self.pace_cpu_after_present(submitted);
         self.deliver_layered_presented(app, after_ids);

@@ -112,6 +112,8 @@ pub(crate) use paint::build::drag_preview::PreparedDragPreview;
 #[cfg_attr(any(target_arch = "wasm32", target_os = "ios", target_os = "android"), allow(unused_imports))]
 pub(crate) use paint::HostDotCycleDraw;
 pub use paint::ScaledPaint;
+pub(crate) use paint::SceneFrame;
+pub use paint::{SceneClip, ScenePaint};
 pub use paint::{CaretKind, FrameSnapshot, PaintCluster, PaintCommand, PaintTextRun, RoundedBox, SnapshotFrame, UnsupportedPaint};
 #[cfg(any(feature = "devtools", all(debug_assertions, feature = "json"), test))]
 mod paint_probe;

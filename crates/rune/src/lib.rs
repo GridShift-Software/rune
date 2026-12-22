@@ -615,7 +615,7 @@ pub use runtime::{
     LargeContentItem, LayoutSeed, MatchedHandover, MotionElement, Occluder, OverflowKind,
     OverflowWarning, PaintCluster,
     PaintCommand, PaintTextRun, PanicPhase, PanicReport, PasteRequest, Pick, Picked, Pose,
-    Provided, ResolvedTextStyle, RoundedBox, Runtime, SceneClock, SelectedText, SelectionChange,
+    Provided, ResolvedTextStyle, RoundedBox, Runtime, SceneClip, SceneClock, ScenePaint, SelectedText, SelectionChange,
     SelectionCopyBudget, SelectionCopyInvalidated, SelectionCopyJob, SelectionCopyProgress,
     SelectionCopyResult, SelectionCopyStep, SnapshotFrame, StaticHtmlError, StaticHtmlOptions,
     StaticHtmlSnapshot, SystemContextMenuTarget, TextHit, TextLine, TextMark, TextSelection, TitlebarAction,

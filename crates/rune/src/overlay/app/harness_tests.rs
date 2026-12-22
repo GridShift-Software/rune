@@ -33,6 +33,7 @@ pub(in crate::overlay) struct Overlay<T: 'static> {
     pub(in crate::overlay) setup: Option<fn(&mut T, Waker)>,
     pub(in crate::overlay) on_availability: Option<fn(&mut T, Availability, &mut Tx)>,
     pub(in crate::overlay) on_outside_press: Option<fn(&mut T, crate::PointerButton, &mut Tx)>,
+    pub(in crate::overlay) scene_paint: Option<fn(&mut T, &mut crate::ScenePaint<'_>) -> bool>,
     pub(in crate::overlay) shared: Arc<Shared<T>>,
     pub(in crate::overlay) after_hidden_slot: AfterHiddenSlot<T>,
     pub(in crate::overlay) after_presented_slot: AfterPresentedSlot<T>,
@@ -58,6 +59,7 @@ struct BorrowOverlayApp<'a, T: 'static> {
     setup: &'a mut Option<fn(&mut T, Waker)>,
     on_availability: Option<fn(&mut T, Availability, &mut Tx)>,
     on_outside_press: Option<fn(&mut T, crate::PointerButton, &mut Tx)>,
+    scene_paint: Option<fn(&mut T, &mut crate::ScenePaint<'_>) -> bool>,
     shared: &'a Arc<Shared<T>>,
     after_hidden_slot: &'a mut AfterHiddenSlot<T>,
     after_presented_slot: &'a mut AfterPresentedSlot<T>,
@@ -78,6 +80,7 @@ macro_rules! with_app {
             setup: &mut $self.setup,
             on_availability: $self.on_availability,
             on_outside_press: $self.on_outside_press,
+            scene_paint: $self.scene_paint,
             shared: &$self.shared,
             after_hidden_slot: &mut $self.after_hidden_slot,
             after_presented_slot: &mut $self.after_presented_slot,
@@ -125,6 +128,7 @@ impl<T: 'static> Overlay<T> {
             setup,
             on_availability,
             on_outside_press,
+            scene_paint,
             shared,
             after_hidden_slot,
             after_presented_slot,
@@ -139,6 +143,7 @@ impl<T: 'static> Overlay<T> {
                 setup,
                 on_availability,
                 on_outside_press,
+                scene_paint,
                 shared,
                 after_hidden_slot,
                 after_presented_slot,
@@ -146,6 +151,11 @@ impl<T: 'static> Overlay<T> {
             },
             handle,
         )
+    }
+
+    /// Runs `f` on this overlay's app as its core sees it.
+    pub(in crate::overlay) fn with_app<R>(&mut self, f: impl FnOnce(&mut dyn OverlayApp) -> R) -> R {
+        with_app!(self, |_core, app| f(&mut app))
     }
 
     forward_core_app! {

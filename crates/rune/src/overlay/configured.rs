@@ -30,7 +30,7 @@ impl<T: 'static> OverlaySpec<T> {
         crate::runtime::hooks::register_overlay();
         Self {
             name, size, edge: ScreenEdge::Top, margin: 0.0, align: Align::Center, inset: 0.0, interactive: false, view,
-            options: OverlayOptions::default(), on_key: None, on_created: None, on_availability: None, poll: None, compositor: None,
+            options: OverlayOptions::default(), on_key: None, on_created: None, on_availability: None, poll: None, scene_paint: None, compositor: None,
             setup: None, runtime: crate::app::RuntimeConfig::default(), font_smoothing: None, wheel_glide: None,
             wheel_curve: None, wheel_line: None, trackpad_momentum: None, in_window_popup_menus: None, macos_level: None,
             macos_color_space: crate::MacColorSpace::Srgb, window_backdrop: crate::WindowBackdrop::None,
@@ -392,6 +392,34 @@ impl<T: 'static> OverlaySpec<T> {
         /// overlay's. Use `Tx::wake_after` for the next timed update; deadlines also run while hidden,
         /// like the window host, without drawing.
         poll(f: fn(&mut T, f64, &mut crate::Tx) -> bool) => poll;
+        /// Paints the overlay's picture without elements, over whatever the view draws. Called for
+        /// each frame of a Windows [`RendererKind::Cpu`](crate::RendererKind::Cpu) overlay, after
+        /// `poll`, with a [`ScenePaint`](crate::ScenePaint) in device pixels. Return true while
+        /// something moves, for another frame at the next refresh.
+        ///
+        /// Such a frame builds nothing: let `poll` return true only when the view itself changed,
+        /// and start a motion with `Tx::wake_after(Duration::ZERO)`, from outside in an
+        /// [`OverlayHandle::update_if`](crate::OverlayHandle::update_if) that returns false. A frame
+        /// drawn for a timer or the pointer costs next to nothing when the picture is the same and
+        /// the app says so with [`ScenePaint::keep`](crate::ScenePaint::keep). The view still gives
+        /// the overlay its size, its pointer regions and its accessibility tree. Ignored on the GPU
+        /// path and on other platforms, so pair it with [`Self::cpu_only`].
+        ///
+        /// ```no_run
+        /// use rune::{OverlaySpec, RendererKind, SceneClip, el};
+        ///
+        /// struct Bar { x: f32 }
+        ///
+        /// let _island = OverlaySpec::new("island", (600.0, 210.0), |_: &Bar, _| el().w_full().h_full())
+        ///     .renderer(RendererKind::Cpu)
+        ///     .cpu_only()
+        ///     .scene_paint(|bar, scene| {
+        ///         scene.rect([bar.x, 0.0, 90.0, 32.0], [16.0; 4], [0.0, 0.0, 0.0, 1.0], None, SceneClip::NONE);
+        ///         bar.x += 4.0;
+        ///         bar.x < scene.size[0]
+        ///     });
+        /// ```
+        scene_paint(f: fn(&mut T, &mut crate::ScenePaint<'_>) -> bool) => scene_paint;
         on_key(f: fn(&mut T, &crate::KeyEvent, &mut crate::Tx) -> bool) => on_key;
         /// Like [`App::keymap`](crate::App::keymap): install a declarative [`Keymap`](crate::Keymap) for this overlay.
         keymap(keymap: crate::Keymap) => runtime.keymap;

@@ -381,6 +381,11 @@ impl CpuPainter {
         false
     }
 
+    #[allow(dead_code)]
+    pub(crate) fn began_with(&self, _first: &[Instance], _size: (u32, u32), _resets: u64) -> bool {
+        false
+    }
+
     pub(crate) fn sync_resident_caches(&self, _out: &mut HashMap<u64, u64>) {}
 
     pub(crate) fn trim_unused(&mut self, _resident: &mut HashMap<u64, u64>) {}

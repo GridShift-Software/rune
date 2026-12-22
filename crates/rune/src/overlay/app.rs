@@ -26,6 +26,11 @@ pub(super) trait OverlayApp {
     fn rt_mut(&mut self) -> &mut RuntimeCore;
     fn with_driver(&mut self, f: &mut dyn FnMut(&mut RuntimeCore, &mut dyn AppDriver));
     fn has_poll(&self) -> bool;
+    /// Lists in `frame` a picture of `size` device pixels that the app paints itself
+    /// (`OverlaySpec::scene_paint`), over the elements' own instances. Returns whether it asks for
+    /// another frame, or None when the app has no such picture.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    fn paint_scene(&mut self, frame: &mut crate::runtime::SceneFrame, size: (u32, u32)) -> Option<bool>;
     fn run_setup(&mut self, waker: Waker);
     /// Runs the configured `on_availability` callback, returning whether one was installed.
     fn notify_availability(&mut self, availability: Availability) -> bool;
@@ -382,6 +387,11 @@ macro_rules! impl_overlay_app {
                 self.rt.poll.is_some()
             }
 
+            fn paint_scene(&mut self, frame: &mut crate::runtime::SceneFrame, size: (u32, u32)) -> Option<bool> {
+                let paint = self.scene_paint?;
+                Some(self.rt.paint_scene(paint, frame, size))
+            }
+
             fn run_setup(&mut self, waker: Waker) {
                 if let Some(setup) = self.setup.take() {
                     run_setup_hook(&mut $($deref)? self.rt, setup, waker);
@@ -555,6 +565,7 @@ pub(super) struct TypedOverlayApp<T: 'static> {
     pub(super) setup: Option<fn(&mut T, Waker)>,
     pub(super) on_availability: Option<fn(&mut T, Availability, &mut Tx)>,
     pub(super) on_outside_press: Option<fn(&mut T, crate::PointerButton, &mut Tx)>,
+    pub(super) scene_paint: Option<fn(&mut T, &mut crate::ScenePaint<'_>) -> bool>,
     pub(super) shared: Arc<Shared<T>>,
     pub(super) after_hidden_slot: AfterHiddenSlot<T>,
     pub(super) after_presented_slot: AfterPresentedSlot<T>,

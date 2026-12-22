@@ -9,9 +9,9 @@
 //! `platform::win32::layered::LayeredPresenter`.
 
 #[cfg(any(target_os = "windows", test))]
-use crate::render::cpu_boot::{CpuPainter, NeedsGpu, Scene, Target};
+use crate::render::cpu_boot::{CpuPainter, NeedsGpu, Painted, Scene, Target};
 #[cfg(any(target_os = "windows", test))]
-use crate::runtime::RuntimeCore;
+use crate::runtime::{RuntimeCore, SceneFrame};
 use crate::RendererKind;
 
 #[cfg(target_os = "windows")]
@@ -242,6 +242,16 @@ pub(crate) struct CpuPaintEngine<S: LayeredSeam> {
     presenter: LayeredPresenter<S>,
     logged_needs_gpu: u16,
     active_degraded: Option<NeedsGpu>,
+    /// This frame when the app paints its own picture (see [`Self::record`]).
+    scene: SceneFrame,
+    /// Whether [`Self::scene`] is what to paint, rather than the elements' instances alone, and
+    /// after that whether the window shows it.
+    own_scene: bool,
+    /// What the last scene was painted over and with: how many instances the elements drew under
+    /// it, and the epoch of the text system, which a font that comes late moves on.
+    under: (usize, u64),
+    /// How many instances the last picture had.
+    painted: usize,
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -252,6 +262,10 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
             presenter: LayeredPresenter::new(seam),
             logged_needs_gpu: 0,
             active_degraded: None,
+            scene: SceneFrame::default(),
+            own_scene: false,
+            under: (0, 0),
+            painted: 0,
         }
     }
 
@@ -264,6 +278,11 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         self.active_degraded
     }
 
+    /// How many instances the last picture had, those the app painted itself among them.
+    pub(crate) fn painted(&self) -> usize {
+        self.painted
+    }
+
     #[cfg(target_os = "windows")]
     pub(crate) fn invalidate_full(&mut self) {
         self.presenter.invalidate_full();
@@ -273,6 +292,22 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
     pub(crate) fn on_hide(&mut self) {
         self.presenter.release_surface();
         self.painter.forget();
+        self.scene = SceneFrame::default();
+    }
+
+    /// Lists the frame an app with `OverlaySpec::scene_paint` paints itself, for the
+    /// [`Self::paint_and_present`] that follows. Returns whether it asks for another frame.
+    pub(crate) fn record(&mut self, app: &mut dyn super::app::OverlayApp, size: (u32, u32)) -> bool {
+        let rt = app.rt();
+        let under = (rt.instances.len(), rt.text.text_epoch());
+        self.scene.stands = self.own_scene
+            && self.under == under
+            && self.presenter.shows(size)
+            && self.painter.began_with(&rt.instances, size, rt.text.atlas.resets());
+        self.under = under;
+        let again = app.paint_scene(&mut self.scene, size);
+        self.own_scene = again.is_some();
+        again.unwrap_or(false)
     }
 
     /// Shrinks what painting keeps between frames to what recent frames used, while the overlay
@@ -288,6 +323,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         if self.painter.give_back(all, &mut rt.text.atlas.resident_caches) {
             rt.invalidate();
         }
+        self.scene.rest();
     }
 
     /// Re-presents the already-painted DIB at `alpha` during `Presence::FadingOut` (or restores
@@ -323,7 +359,14 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         let has_presented = self.presenter.has_presented();
         let initial = !has_presented;
         self.painter.fill_masks(&mut rt.text.atlas);
-        let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, size, [0.0; 4])
+        // Set again once the window shows it.
+        let own_scene = std::mem::take(&mut self.own_scene);
+        let kept = own_scene && self.scene.kept;
+        let instances = if own_scene { &self.scene.out } else { &rt.instances };
+        if !kept {
+            self.painted = instances.len();
+        }
+        let scene = Scene::new(instances, &rt.text.atlas, &rt.images, size, [0.0; 4])
             .lcd(false)
             .srgb_blend(rt.srgb_blend())
             .fade_stops(rt.fade_stops())
@@ -340,8 +383,9 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
                 self.painter.forget();
             }
             let mut target = Target::with_stride(pixels, size.0, size.1, stride);
-            let res = match self.painter.paint(&scene, &mut target) {
-                Ok(painted) => Ok((painted, None, None)),
+            let painted = if kept { Ok(Painted::default()) } else { self.painter.paint(&scene, &mut target) };
+            let res = match painted {
+                Ok(painted) => Ok((painted, self.active_degraded.filter(|_| kept), None)),
                 Err(why) => match classify_needs_gpu(why, has_presented) {
                     NeedsGpuAction::DegradedPaint(reason) => {
                         let first = Self::note_logged_bit(&mut self.logged_needs_gpu, reason);
@@ -395,7 +439,9 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         if painted.rects.is_empty() && rt.has_pending_after_presented() {
             self.presenter.invalidate_full();
         }
-        match self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects) {
+        let shown = self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects);
+        self.own_scene = own_scene && shown.is_ok();
+        match shown {
             Ok(true) => CpuPaintOutcome::Presented { degraded, newly_logged },
             Ok(false) => CpuPaintOutcome::Unchanged { degraded },
             Err(error) => CpuPaintOutcome::SeamFailed { error, initial },

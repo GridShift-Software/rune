@@ -28,6 +28,8 @@ struct TestLayeredSeam {
     last_pixels: Vec<u8>,
     fail_create: Option<String>,
     fail_update: Option<String>,
+    /// Like `fail_update`, for a test to set while an engine holds the seam.
+    broken: std::rc::Rc<Cell<bool>>,
 }
 
 struct TestSurface {
@@ -69,6 +71,9 @@ impl LayeredSeam for TestLayeredSeam {
     ) -> Result<(), String> {
         self.updates.push((hwnd, update));
         self.last_pixels = surface.pixels.clone();
+        if self.broken.get() {
+            return Err("broken".into());
+        }
         if let Some(err) = &self.fail_update {
             return Err(err.clone());
         }
@@ -529,6 +534,92 @@ fn starting_over_after_a_large_view_keeps_the_picture_and_what_the_small_view_ne
     assert!(rt.instances.capacity() <= fresh.instances.capacity());
     assert!(rt.text.cached_layout_count() <= fresh.text.cached_layout_count());
     assert_eq!(rt.text.atlas.data.len(), fresh.text.atlas.data.len());
+}
+
+#[test]
+fn a_scene_may_keep_its_picture_until_something_else_changes() {
+    struct Island {
+        left: f32,
+        still: bool,
+        kept: bool,
+        dot: bool,
+    }
+    fn view(s: &Island, _: &mut Cx<Island>) -> El {
+        let dot = || el().pin(Some(2.0), Some(2.0), None, None).size(4.0, 4.0).fill(Color::WHITE);
+        el().w_full().h_full().instant_changes().instant_entrances().children(s.dot.then(dot))
+    }
+    fn paint(s: &mut Island, scene: &mut crate::ScenePaint<'_>) -> bool {
+        s.kept = s.still && scene.keep();
+        if !s.kept {
+            scene.rect([s.left, 8.0, 16.0, 16.0], [0.0; 4], [0.0, 0.0, 1.0, 1.0], None, crate::SceneClip::NONE);
+        }
+        !s.still
+    }
+    const SIZE: (u32, u32) = (64, 32);
+    let host = crate::tooling::AppSpec::new("host", (300.0, 200.0), || (), |_, _| el());
+    let spec = OverlaySpec::new("island", (64.0, 32.0), view).renderer(RendererKind::Cpu).scene_paint(paint);
+    let (mut overlay, _handle) = crate::overlay::app::Overlay::new(spec, Island { left: 8.0, still: false, kept: false, dot: false }, &host);
+    overlay.rt.core_mut().set_viewport((64.0, 32.0), 1.0);
+    attach_text(&mut overlay.rt.core_mut().text.atlas);
+    let seam = TestLayeredSeam::default();
+    let broken = seam.broken.clone();
+    let mut engine = CpuPaintEngine::new(seam, 1);
+    let draw = |overlay: &mut crate::overlay::app::Overlay<Island>, engine: &mut CpuPaintEngine<TestLayeredSeam>, size: (u32, u32)| {
+        overlay.rt.frame(0.0);
+        let again = overlay.with_app(|app| engine.record(app, size));
+        let presented = match engine.paint_and_present("island", 1, (0, 0), size, 255, overlay.rt.core_mut()) {
+            CpuPaintOutcome::Presented { degraded: None, .. } => true,
+            CpuPaintOutcome::Unchanged { degraded: None } => false,
+            other => panic!("{other:?}"),
+        };
+        (again, overlay.rt.state.kept, presented)
+    };
+    let blue = |engine: &CpuPaintEngine<TestLayeredSeam>, x: usize| engine.presenter().seam().last_pixels[(16 * 64 + x) * 4];
+    let (moving, painted, kept) = ((true, false, true), (false, false, true), (false, true, false));
+
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), moving, "the first frame has nothing to keep");
+    assert_eq!((blue(&engine, 10), blue(&engine, 50)), (255, 0));
+    assert_eq!(engine.painted(), overlay.rt.instances.len() + 1, "the app's own piece counts too");
+    // The box moved, yet the app says nothing did: a kept picture isn't painted.
+    (overlay.rt.state.still, overlay.rt.state.left) = (true, 40.0);
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), kept);
+    overlay.rt.state.still = false;
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), moving);
+    assert_eq!((blue(&engine, 10), blue(&engine, 50)), (0, 255));
+    overlay.rt.state.still = true;
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), kept);
+
+    // An element that comes or goes under the picture has it painted again.
+    for dot in [true, false] {
+        overlay.rt.state.dot = dot;
+        overlay.rt.invalidate();
+        assert_eq!(draw(&mut overlay, &mut engine, SIZE), painted, "dot {dot}");
+        assert_eq!(engine.presenter().seam().last_pixels[(4 * 64 + 4) * 4 + 3], if dot { 255 } else { 0 });
+        assert_eq!(draw(&mut overlay, &mut engine, SIZE), kept, "dot {dot}");
+        assert_eq!(engine.painted(), overlay.rt.instances.len() + 1, "a kept picture is as large as it was");
+    }
+    // So does a font that comes late, which the app's lines may have waited for.
+    overlay.rt.core_mut().text.set_emoji_family(Some("No Such Emoji"));
+    assert!(!draw(&mut overlay, &mut engine, SIZE).1);
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), kept);
+    // So do another size and a window that was hidden.
+    assert_eq!(draw(&mut overlay, &mut engine, (60, 32)), painted);
+    assert_eq!(draw(&mut overlay, &mut engine, (60, 32)), kept);
+    engine.on_hide();
+    assert_eq!(draw(&mut overlay, &mut engine, (60, 32)), painted);
+    assert_eq!(draw(&mut overlay, &mut engine, (60, 32)), kept);
+
+    // A picture the window never got isn't one to keep.
+    (overlay.rt.state.still, overlay.rt.state.left) = (false, 8.0);
+    overlay.rt.frame(0.0);
+    overlay.with_app(|app| engine.record(app, (60, 32)));
+    broken.set(true);
+    let failed = engine.paint_and_present("island", 1, (0, 0), (60, 32), 255, overlay.rt.core_mut());
+    assert!(matches!(failed, CpuPaintOutcome::SeamFailed { initial: false, .. }));
+    broken.set(false);
+    overlay.rt.state.still = true;
+    overlay.with_app(|app| engine.record(app, (60, 32)));
+    assert!(!overlay.rt.state.kept);
 }
 
 #[test]

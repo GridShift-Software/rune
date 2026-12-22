@@ -496,7 +496,7 @@ pub(in crate::runtime::paint) fn rounded_contains(
 }
 
 #[inline(always)]
-fn clamp_signed_radii(edges: [f32; 4], radii: [f32; 4]) -> [f32; 4] {
+pub(in crate::runtime::paint) fn clamp_signed_radii(edges: [f32; 4], radii: [f32; 4]) -> [f32; 4] {
     let half = ((edges[2] - edges[0]) * 0.5).min((edges[3] - edges[1]) * 0.5).max(0.0);
     radii.map(|r| {
         if !r.is_finite() || r == 0.0 {
