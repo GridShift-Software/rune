@@ -578,6 +578,7 @@ fn a_scene_may_keep_its_picture_until_something_else_changes() {
     let (moving, painted, kept) = ((true, false, true), (false, false, true), (false, true, false));
 
     assert_eq!(draw(&mut overlay, &mut engine, SIZE), moving, "the first frame has nothing to keep");
+    assert!(engine.scene.out.capacity() > 0, "a rest follows a frame that was presented");
     assert_eq!((blue(&engine, 10), blue(&engine, 50)), (255, 0));
     assert_eq!(engine.painted(), overlay.rt.instances.len() + 1, "the app's own piece counts too");
     // The box moved, yet the app says nothing did: a kept picture isn't painted.
@@ -586,8 +587,14 @@ fn a_scene_may_keep_its_picture_until_something_else_changes() {
     overlay.rt.state.still = false;
     assert_eq!(draw(&mut overlay, &mut engine, SIZE), moving);
     assert_eq!((blue(&engine, 10), blue(&engine, 50)), (0, 255));
+    engine.give_back(false, overlay.rt.core_mut());
+    assert_eq!(engine.scene.out.capacity(), 0, "a rest frees the lists");
+    // One that changes no pixel presents nothing, and the last of those has no rest after it.
+    assert_eq!(draw(&mut overlay, &mut engine, SIZE), (true, false, false));
+    assert!(engine.scene.out.capacity() > 0, "the next frame of the motion fills them again");
     overlay.rt.state.still = true;
     assert_eq!(draw(&mut overlay, &mut engine, SIZE), kept);
+    assert_eq!(engine.scene.out.capacity(), 0, "no rest follows this one");
 
     // An element that comes or goes under the picture has it painted again.
     for dot in [true, false] {

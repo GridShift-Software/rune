@@ -533,8 +533,9 @@ impl OverlayCore {
         self.backoff_step(crate::window::BackoffEvent::Lapsed);
         self.meter.redraw(true);
         let frame_now = crate::time::now();
-        // A frame only the app's own picture asks for (`OverlaySpec::scene_paint`) leaves a runtime
-        // at rest as it is, while what that built last still stands.
+        // A frame only the app's own picture asks for (`OverlaySpec::scene_paint`) can leave a runtime
+        // at rest as it is, while what that built last still stands. Few do: `wake_due` marks the
+        // overlay dirty for the tick a motion's next frame comes at, and `redraw` for its own.
         let runtime_idle = self.runtime_idle && app.rt().build_stands();
         let animating = frame::step_runtime_core(app, &mut self.clock, frame_now, false, runtime_idle, self.dirty, false).animating;
         let _ = app.rt_mut().take_hold_frame();

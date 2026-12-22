@@ -154,7 +154,8 @@ pub struct ScenePaint<'a> {
     pub quads: &'a mut Vec<GlyphQuad>,
     /// Whether the last picture painted here still stands in the window, as the host has it.
     pub stands: bool,
-    /// Whether the app keeps that picture ([`Self::keep`]). The host then paints nothing.
+    /// Whether the app keeps that picture. The host then paints nothing, so leave it to
+    /// [`Self::keep`], which asks [`Self::stands`].
     pub kept: bool,
 }
 
@@ -163,6 +164,9 @@ impl ScenePaint<'_> {
     /// and returns whether that worked. If it did, paint nothing and return. If not, paint the
     /// whole picture: the window is new, was hidden or changed its size or scale, something under
     /// the picture changed, or a font came that its text may have waited for.
+    ///
+    /// It doesn't look into images, those of the view among them: paint the frame that is to show
+    /// what [`Pixels::set`] wrote, or the next picture of an animated one.
     pub fn keep(&mut self) -> bool {
         self.kept = self.stands;
         self.kept
@@ -320,6 +324,11 @@ impl ScenePaint<'_> {
 
     /// `pixels` stretched over the box `rect`, with corners of `radius`. An animated image shows
     /// its first frame.
+    ///
+    /// [`Pixels::set`] wakes no overlay for an image that is only drawn here: ask for the frame with
+    /// [`OverlayHandle::redraw`](crate::OverlayHandle::redraw), and don't [`Self::keep`] in it. While
+    /// the view shows an image or a colour glyph of its own, each new `Pixels` drawn here is held
+    /// until the view builds or the overlay rests, so write into one rather than draw a new one a frame.
     pub fn image(&mut self, pixels: &Pixels, rect: [f32; 4], radius: f32, opacity: f32, clip: SceneClip) {
         if has_area(rect)
             && opacity > FAINT
@@ -387,9 +396,10 @@ impl ScenePaint<'_> {
         }
     }
 
-    /// Starts a group that draws as one picture at `opacity`, up to the matching [`Self::close`].
-    /// `bounds` `[x, y, w, h]` holds what the group paints. A group costs an extra pass over its
-    /// pixels: a fade that is the same with each part faded alone should go into the colours.
+    /// Starts a group that draws as one picture at `opacity`, up to the matching [`Self::close`],
+    /// without which none of it shows. `bounds` `[x, y, w, h]` holds what the group paints. A group
+    /// costs an extra pass over its pixels: a fade that is the same with each part faded alone should
+    /// go into the colours.
     pub fn open(&mut self, bounds: [f32; 4], opacity: f32, clip: SceneClip) {
         let mut group = Instance::begin_layer(bounds, clip.rect, LayerSpec { opacity, ..LayerSpec::default() });
         group.fade = clip.soft_edges();
@@ -501,6 +511,8 @@ pub(crate) struct SceneFrame {
     pub(crate) stands: bool,
     /// The app's answer: it stays, and there is nothing in `out` to paint.
     pub(crate) kept: bool,
+    /// Whether the app asked for another frame.
+    pub(crate) again: bool,
 }
 
 impl SceneFrame {
@@ -550,7 +562,7 @@ impl RuntimeCore {
             kept: false,
         };
         let again = paint(&mut scene);
-        frame.kept = scene.kept;
+        (frame.kept, frame.again) = (scene.kept, again);
         shape::end_stroke_frame();
         // The end of a frame lets go of images nothing placed in it. The elements place theirs only
         // when they build, so a runtime that shows one waits for that.

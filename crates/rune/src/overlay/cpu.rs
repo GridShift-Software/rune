@@ -361,8 +361,9 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         self.painter.fill_masks(&mut rt.text.atlas);
         // Set again once the window shows it.
         let own_scene = std::mem::take(&mut self.own_scene);
-        let kept = own_scene && self.scene.kept;
-        let instances = if own_scene { &self.scene.out } else { &rt.instances };
+        let frame = std::mem::take(&mut self.scene);
+        let kept = own_scene && frame.kept;
+        let instances = if own_scene { &frame.out } else { &rt.instances };
         if !kept {
             self.painted = instances.len();
         }
@@ -441,6 +442,11 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         }
         let shown = self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects);
         self.own_scene = own_scene && shown.is_ok();
+        // The lists stay for the next frame of a motion, and after a frame that was presented until
+        // the rest which follows it. No rest follows any other.
+        if frame.again || matches!(shown, Ok(true)) {
+            self.scene = frame;
+        }
         match shown {
             Ok(true) => CpuPaintOutcome::Presented { degraded, newly_logged },
             Ok(false) => CpuPaintOutcome::Unchanged { degraded },

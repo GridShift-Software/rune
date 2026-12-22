@@ -372,9 +372,9 @@ impl<T: 'static> OverlayHandle<T> {
 
     /// Draws one frame without running the view, for a picture the app paints itself
     /// ([`OverlaySpec::scene_paint`](crate::OverlaySpec::scene_paint)). It draws in the turn of the
-    /// event loop this wakes, or at the next refresh while something already moves. The poll runs,
-    /// as for every frame. Calls before that frame collapse into one, and a hidden overlay draws
-    /// when it next shows.
+    /// event loop this wakes, or at the next refresh while something already moves, and it doesn't
+    /// end a [`Tx::hold_frame`](crate::Tx::hold_frame). The poll runs, as for every frame. Calls
+    /// before that frame collapse into one, and a hidden overlay draws when it next shows.
     #[inline(always)]
     pub fn redraw(&self) { self.shared.core.redraw(); }
 
