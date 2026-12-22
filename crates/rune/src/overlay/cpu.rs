@@ -173,8 +173,8 @@ pub(crate) enum AskedRest {
 /// The next step of a rest that was asked for. `most` is the most instances a frame had since the
 /// overlay last started over, `painted` those of the last one.
 #[cfg(any(target_os = "windows", test))]
-pub(crate) const fn asked_rest(frame_waits: bool, most: usize, painted: usize) -> AskedRest {
-    if frame_waits {
+pub(crate) const fn asked_rest(waits: bool, most: usize, painted: usize) -> AskedRest {
+    if waits {
         AskedRest::WaitsForFrame
     } else if most > painted * 2 {
         AskedRest::StartsOver
@@ -278,6 +278,8 @@ pub(crate) struct CpuPaintEngine<S: LayeredSeam> {
     under: (usize, u64),
     /// How many instances the last picture had.
     painted: usize,
+    /// Nothing new was shown since the last rest.
+    rested: bool,
 }
 
 #[cfg(any(target_os = "windows", test))]
@@ -292,6 +294,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
             own_scene: false,
             under: (0, 0),
             painted: 0,
+            rested: false,
         }
     }
 
@@ -351,6 +354,7 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
             rt.invalidate();
         }
         rt.text.atlas.fold();
+        self.rested = true;
         self.scene.rest();
     }
 
@@ -471,6 +475,11 @@ impl<S: LayeredSeam> CpuPaintEngine<S> {
         }
         let shown = self.presenter.present_frame(hwnd, origin, size, alpha, &painted.rects);
         self.own_scene = own_scene && shown.is_ok();
+        // No rest follows a frame that shows nothing new after the last one.
+        self.rested &= !matches!(shown, Ok(true));
+        if self.rested {
+            rt.text.atlas.fold();
+        }
         // The lists stay for the next frame of a motion, and after a frame that was presented until
         // the rest it brings about. Any other frame brings about none.
         if frame.again || matches!(shown, Ok(true)) {

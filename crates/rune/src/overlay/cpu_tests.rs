@@ -578,6 +578,7 @@ fn a_resting_overlay_folds_its_glyphs_and_draws_them_again() {
         engine.give_back(false, rt.core_mut());
         assert!(rt.text.atlas.data.is_empty(), "the page is folded");
     };
+    let mut shown = 7;
     for count in [8, 9, 10, 10] {
         rest(&mut rests, &mut resting);
         let [folded, plain] = [(&mut rests, &mut resting), (&mut goes_on, &mut awake)].map(|(engine, rt)| {
@@ -586,7 +587,10 @@ fn a_resting_overlay_folds_its_glyphs_and_draws_them_again() {
             rt.frame(0.0);
             paint(engine, rt)
         });
-        assert!(folded == plain && plain.iter().any(|&byte| byte == 255), "{count}");
+        assert!(folded == plain && plain.chunks_exact(4).any(|pixel| pixel != [0, 0, 0, 255]), "{count}");
+        // No rest follows a frame that shows nothing new.
+        assert_eq!(resting.text.atlas.data.is_empty(), count == shown, "{count}");
+        shown = count;
     }
     // A picture painted anew without a frame of the runtime needs them as well.
     rest(&mut rests, &mut resting);

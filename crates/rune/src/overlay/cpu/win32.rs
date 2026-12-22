@@ -647,9 +647,6 @@ impl OverlayCore {
                 }
                 self.dirty = true;
             }
-        } else if self.rest == crate::window::Rest::Idle {
-            // No rest follows a frame at rest that shows nothing new.
-            app.rt_mut().text.atlas.fold();
         }
         self.dirty = false;
         self.runtime_idle = frame::idle_after(app.rt(), animating, None);

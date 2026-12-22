@@ -166,8 +166,8 @@ impl OverlayCore {
             use crate::overlay::cpu::{AskedRest, asked_rest};
             rests |= self.cpu.as_mut().is_some_and(|cpu| std::mem::take(&mut cpu.rest_waits));
             while rests && let Some(cpu) = &mut self.cpu {
-                let frame_waits = self.dirty && self.presence.drawing();
-                match asked_rest(frame_waits, cpu.most_drawn, cpu.engine.painted()) {
+                let waits = self.dirty && self.presence.drawing();
+                match asked_rest(waits, cpu.most_drawn, cpu.engine.painted()) {
                     AskedRest::WaitsForFrame => {
                         cpu.rest_waits = true;
                         rests = false;

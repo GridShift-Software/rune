@@ -173,10 +173,19 @@ pub(in crate::overlay) fn turn(gate: Gate, now: impl Fn() -> Instant) -> Turn {
 }
 
 /// The tick a frame that was asked for waits for, when `turn` held it back for that alone. A frame
-/// held for a motion has a deadline of its own.
+/// the app holds (`Tx::hold_frame`) has a deadline of its own.
 #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
 pub(in crate::overlay) fn waits_until(gate: Gate, turn: Turn) -> Option<Instant> {
     gate.retry.filter(|_| gate.dirty && !gate.missed_this_turn && turn == Turn::BackedOff)
+}
+
+/// When the loop turns for an overlay's frames: at the tick one waits for, else at the next timer.
+/// The frame settles the timers that fall due before its tick, and turning the loop for those would
+/// draw nothing. It comes at that tick too when the wake that made the tick is gone. A hidden
+/// overlay has timers alone.
+#[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
+pub(in crate::overlay) fn next_turn(frame_waits: Option<Instant>, drawing: bool, timers: Option<Instant>) -> Option<Instant> {
+    frame_waits.filter(|_| drawing).or(timers)
 }
 
 /// Which backoff event, if any, an unoccluded reading emits given the overlay's prior

@@ -1,5 +1,5 @@
 use super::{
-    Gate, LoopGate, Turn, is_awaiting_frame, is_frameless, polls_only_when_drawing, record_presented,
+    Gate, LoopGate, Turn, is_awaiting_frame, is_frameless, next_turn, polls_only_when_drawing, record_presented,
     retained_reveal_presents, turn, waits_until, wants_more,
 };
 
@@ -84,15 +84,32 @@ fn only_a_frame_that_was_asked_for_and_met_a_tick_waits_for_it() {
     };
     let cases = [
         ("asked for before the tick", asked, tick),
+        ("asked for while something moves", Gate { idle: false, ..asked }, tick),
         ("at the tick", Gate { retry: past, ..asked }, None),
         ("without a tick", Gate { retry: None, ..asked }, None),
-        ("held for a motion", Gate { held: true, ..asked }, None),
+        ("held by the app", Gate { held: true, ..asked }, None),
         ("a motion's own", Gate { dirty: false, idle: false, ..asked }, None),
         ("nobody's", Gate { dirty: false, ..asked }, None),
         ("after one that missed", Gate { missed_this_turn: true, ..asked }, None),
     ];
     for (name, gate, waits) in cases {
         assert_eq!(waits_until(gate, turn(gate, || now)), waits, "{name}");
+    }
+}
+
+#[test]
+fn the_loop_sleeps_to_the_tick_a_frame_waits_for_and_else_to_the_timers() {
+    let now = crate::time::now();
+    let after = |ms| Some(now + std::time::Duration::from_millis(ms));
+    let cases = [
+        ("a timer is due before the tick", (after(9), true, after(2)), after(9)),
+        ("the wake behind the tick is gone", (after(9), true, None), after(9)),
+        ("a frame ran and showed nothing, and its poll asks again", (None, true, after(0)), after(0)),
+        ("nothing is asked for", (None, true, None), None),
+        ("hidden meanwhile", (after(9), false, after(200)), after(200)),
+    ];
+    for (name, (frame_waits, drawing, timers), turns) in cases {
+        assert_eq!(next_turn(frame_waits, drawing, timers), turns, "{name}");
     }
 }
 
