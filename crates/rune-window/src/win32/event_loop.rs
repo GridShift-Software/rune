@@ -21,7 +21,7 @@ use rune_win32::Win32::System::Threading::{
     SetWaitableTimer, TIMER_ALL_ACCESS,
 };
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWL_USERDATA, MSG,
+    CS_IME, CreateWindowExW, DestroyWindow, DispatchMessageW, GWL_STYLE, GWL_USERDATA, MSG,
     MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE, PeekMessageW, PostMessageW,
     QS_ALLINPUT, RegisterClassExW, RegisterWindowMessageA, TranslateMessage, WM_APP, WNDCLASSEXW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
@@ -460,6 +460,7 @@ pub(super) fn create_event_target_window() -> HWND {
     let hinstance = get_instance_handle();
     let wc = WNDCLASSEXW {
         cbSize: mem::size_of::<WNDCLASSEXW>() as u32,
+        style: CS_IME,
         lpfnWndProc: Some(thread_event_target_callback),
         hInstance: hinstance,
         lpszClassName: class_name.as_ptr(),

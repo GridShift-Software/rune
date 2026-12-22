@@ -4,6 +4,7 @@ crate::link::link!("imm32.dll" "system" {
     pub fn ImmAssociateContextEx(param0: crate::Win32::Foundation::HWND, param1: HIMC, param2: u32) -> crate::core::BOOL;
     pub fn ImmGetCompositionStringW(param0: HIMC, param1: IME_COMPOSITION_STRING, lpbuf: *mut ::core::ffi::c_void, dwbuflen: u32) -> i32;
     pub fn ImmGetContext(param0: crate::Win32::Foundation::HWND) -> HIMC;
+    pub fn ImmGetDefaultIMEWnd(param0: crate::Win32::Foundation::HWND) -> crate::Win32::Foundation::HWND;
     pub fn ImmIsIME(param0: crate::Win32::UI::Input::KeyboardAndMouse::HKL) -> crate::core::BOOL;
     pub fn ImmNotifyIME(param0: HIMC, dwaction: NOTIFY_IME_ACTION, dwindex: NOTIFY_IME_INDEX, dwvalue: u32) -> crate::core::BOOL;
     pub fn ImmReleaseContext(param0: crate::Win32::Foundation::HWND, param1: HIMC) -> crate::core::BOOL;

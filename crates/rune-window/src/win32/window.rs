@@ -30,7 +30,7 @@ use rune_win32::Win32::UI::Input::KeyboardAndMouse::{
 };
 use rune_win32::Win32::UI::Input::Touch::{RegisterTouchWindow, TWF_WANTPALM};
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    AllowSetForegroundWindow, CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
+    AllowSetForegroundWindow, CS_HREDRAW, CS_IME, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW,
     EnableMenuItem, FLASHW_ALL, FLASHW_STOP, FLASHW_TIMERNOFG, FLASHW_TRAY, FLASHWINFO,
     FlashWindowEx, GWLP_HINSTANCE, GetClientRect, GetCursorPos, GetForegroundWindow, GetSystemMenu,
     GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, HTBOTTOM, HTBOTTOMLEFT,
@@ -40,7 +40,7 @@ use rune_win32::Win32::UI::WindowsAndMessaging::{
     SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetCursorPos,
     SetForegroundWindow, SetMenuDefaultItem, SetWindowDisplayAffinity, SetWindowPos,
     SetWindowTextW, TPM_LEFTALIGN, TPM_RETURNCMD, TrackPopupMenu, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
-    WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WNDCLASSEXW,
+    WM_NCLBUTTONDOWN, WM_SYSCOMMAND, WNDCLASS_STYLES, WNDCLASSEXW,
 };
 use rune_core::com::HResult;
 
@@ -65,7 +65,7 @@ use super::fullscreen::{
 };
 use super::hooks::{WindowHooks, register_live_window};
 use super::icon::{IconType, WinIcon, unset_for_window};
-use super::ime::ImeContext;
+use super::ime::{ImeContext, late};
 use super::keyboard::KeyEventBuilder;
 use super::monitor::{available_monitors, current_monitor, primary_monitor};
 use super::pointer::should_release_capture;
@@ -92,8 +92,6 @@ impl Win32Window {
     ) -> Result<Self, OsError> {
         let title = encode_wide(&attributes.title);
         let class_name = encode_wide(&attributes.windows.class_name);
-        // SAFETY: registers the Win32 window class for `class_name`.
-        unsafe { register_window_class(&class_name) };
 
         let mut flags = WindowFlags::empty();
         flags.set(WindowFlags::MARKER_DECORATIONS, attributes.decorations);
@@ -117,6 +115,8 @@ impl Win32Window {
         flags.set(WindowFlags::NO_ACTIVATE, created.no_activate);
         flags.set(WindowFlags::LAYERED, created.layered);
         flags.set(WindowFlags::IGNORE_CURSOR_EVENT, created.click_through);
+        // SAFETY: registers the Win32 window class for `class_name`.
+        unsafe { register_window_class(&class_name, if flags.frameless() { CS_IME } else { 0 }) };
 
         let parent = match attributes.windows.owner {
             Some(owner) => {
@@ -152,6 +152,10 @@ impl Win32Window {
         let win = initdata
             .window
             .ok_or_else(|| OsError::new("CreateWindowExW completed without initializing window"))?;
+        if !flags.frameless() && late::refused(handle) {
+            // SAFETY: `handle` is the live window this thread just made.
+            unsafe { late::give(handle) };
+        }
         if fullscreen.is_some() {
             win.set_fullscreen(fullscreen);
             // SAFETY: activates newly created fullscreen window cleanly without synthetic input.
@@ -724,10 +728,11 @@ impl InitData<'_> {
     }
 }
 
-pub(crate) unsafe fn register_window_class(class_name: &[u16]) {
+/// Registers `class_name` with `more` styles: `CS_IME` for windows that get text input late (`ime::late`).
+pub(crate) unsafe fn register_window_class(class_name: &[u16], more: WNDCLASS_STYLES) {
     let wc = WNDCLASSEXW {
         cbSize: mem::size_of::<WNDCLASSEXW>() as u32,
-        style: CS_HREDRAW | CS_VREDRAW,
+        style: CS_HREDRAW | CS_VREDRAW | more,
         lpfnWndProc: Some(public_window_callback),
         hInstance: get_instance_handle(),
         lpszClassName: class_name.as_ptr(),

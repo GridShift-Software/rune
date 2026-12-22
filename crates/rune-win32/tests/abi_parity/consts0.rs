@@ -728,6 +728,7 @@ fn consts0() {
     check_val!(Win32::UI::WindowsAndMessaging::CS_DBLCLKS);
     check_val!(Win32::UI::WindowsAndMessaging::CS_DROPSHADOW);
     check_val!(Win32::UI::WindowsAndMessaging::CS_HREDRAW);
+    check_val!(Win32::UI::WindowsAndMessaging::CS_IME);
     check_val!(Win32::UI::WindowsAndMessaging::CS_VREDRAW);
     check_val!(Win32::UI::WindowsAndMessaging::CW_USEDEFAULT);
     check_val!(Win32::UI::WindowsAndMessaging::DM_POINTERHITTEST);
@@ -740,6 +741,8 @@ fn consts0() {
     check_val!(Win32::UI::WindowsAndMessaging::FLASHW_TRAY);
     check_val!(Win32::UI::WindowsAndMessaging::GA_PARENT);
     check_val!(Win32::UI::WindowsAndMessaging::GA_ROOT);
+    check_val!(Win32::UI::WindowsAndMessaging::GCL_STYLE);
+    check_val!(Win32::UI::WindowsAndMessaging::GCW_ATOM);
     check_val!(Win32::UI::WindowsAndMessaging::GIDC_ARRIVAL);
     check_val!(Win32::UI::WindowsAndMessaging::GIDC_REMOVAL);
     check_val!(Win32::UI::WindowsAndMessaging::GW_CHILD);

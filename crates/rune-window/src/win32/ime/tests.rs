@@ -8,14 +8,17 @@ use std::sync::Arc;
 
 use rune_win32::Win32::Foundation::HWND;
 use rune_win32::Win32::System::Threading::GetCurrentThreadId;
+use rune_win32::Win32::UI::Input::Ime::{ImmGetContext, ImmGetDefaultIMEWnd, ImmReleaseContext};
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW, SendMessageW,
-    TranslateMessage, WM_CHAR, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION,
+    CS_IME, DestroyWindow, DispatchMessageW, GCL_STYLE, GetClassLongW, GetSystemMetrics, MSG,
+    PM_REMOVE, PeekMessageW, SM_IMMENABLED, SendMessageW, TranslateMessage, WM_CHAR,
+    WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION,
 };
 
 use crate::backend::WindowBackend;
 use crate::event::{ElementState, Ime, WindowEvent};
 use crate::keyboard::{Key, SmolStr};
+use crate::platform::windows::{CreatedStyles, WindowAttributesExtWindows};
 use crate::window::WindowAttributes;
 
 use super::super::event_loop::{
@@ -49,11 +52,12 @@ impl ImeTestLoop {
     }
 
     fn create_window(&mut self) -> Win32Window {
-        let win = Win32Window::new(
-            &self.active,
-            WindowAttributes::default().with_visible(false).with_active(false),
-        )
-        .expect("live Win32 test window creation failed");
+        self.create_window_with(WindowAttributes::default().with_visible(false).with_active(false))
+    }
+
+    fn create_window_with(&mut self, attributes: WindowAttributes) -> Win32Window {
+        let win = Win32Window::new(&self.active, attributes)
+            .expect("live Win32 test window creation failed");
         self.hwnds.push(win.hwnd());
         win
     }
@@ -89,6 +93,80 @@ impl Drop for HandlerGuard<'_> {
     fn drop(&mut self) {
         self.0.clear_event_handler();
     }
+}
+
+#[test]
+fn a_window_without_a_frame_gets_text_input_once_it_is_allowed() {
+    // SAFETY: standard Win32 metric query.
+    if unsafe { GetSystemMetrics(SM_IMMENABLED) } == 0 {
+        return;
+    }
+    let mut lp = ImeTestLoop::new();
+    let win = lp.create_window_with(
+        WindowAttributes::default()
+            .with_visible(false)
+            .with_decorations(false)
+            .with_class_name("RuneLateTextInput")
+            .with_created_styles(CreatedStyles {
+                tool_window: true,
+                no_activate: true,
+                layered: true,
+                click_through: false,
+            }),
+    );
+    let hwnd = win.hwnd();
+    // The class refuses text input, the thread has its input window, the window has a context.
+    let look = || {
+        // SAFETY: reads a live window of this thread and releases the context it took.
+        unsafe {
+            let context = ImmGetContext(hwnd);
+            if !context.is_null() {
+                ignore(ImmReleaseContext(hwnd, context));
+            }
+            let refused = GetClassLongW(hwnd, GCL_STYLE) & CS_IME != 0;
+            (refused, !ImmGetDefaultIMEWnd(hwnd).is_null(), !context.is_null())
+        }
+    };
+    win.set_ime_allowed(false);
+    let (refused, input_window, _) = look();
+    assert!(refused && !input_window, "nobody types into it, so Windows makes no input window");
+    win.set_ime_allowed(true);
+    assert_eq!(look(), (false, true, true));
+    win.set_ime_allowed(false);
+    assert_eq!(look(), (false, true, false));
+    win.set_ime_allowed(true);
+    assert_eq!(look(), (false, true, true), "from then on as in any other window");
+}
+
+#[test]
+fn a_window_with_a_frame_takes_text_whatever_registered_its_class() {
+    // SAFETY: standard Win32 metric query.
+    if unsafe { GetSystemMetrics(SM_IMMENABLED) } == 0 {
+        return;
+    }
+    let mut lp = ImeTestLoop::new();
+    let of_class = || WindowAttributes::default().with_visible(false).with_class_name("RuneSharedClass");
+    let bare = lp.create_window_with(of_class().with_decorations(false).with_created_styles(CreatedStyles {
+        tool_window: true,
+        no_activate: true,
+        layered: true,
+        click_through: false,
+    }));
+    let has_context = |hwnd| {
+        // SAFETY: reads a live window of this thread and releases the context it took.
+        unsafe {
+            let context = ImmGetContext(hwnd);
+            if !context.is_null() {
+                ignore(ImmReleaseContext(hwnd, context));
+            }
+            !context.is_null()
+        }
+    };
+    let framed = lp.create_window_with(of_class());
+    // SAFETY: reads a live window of this thread.
+    assert!(!unsafe { ImmGetDefaultIMEWnd(framed.hwnd()) }.is_null());
+    framed.set_ime_allowed(true);
+    assert!(has_context(framed.hwnd()) && !has_context(bare.hwnd()), "the other never asked");
 }
 
 #[test]

@@ -31,6 +31,7 @@ crate::link::link!("user32.dll" "system" {
     pub fn FlashWindowEx(pfwi: *const FLASHWINFO) -> crate::core::BOOL;
     pub fn GetAncestor(hwnd: crate::Win32::Foundation::HWND, gaflags: GET_ANCESTOR_FLAGS) -> crate::Win32::Foundation::HWND;
     pub fn GetCaretBlinkTime() -> u32;
+    pub fn GetClassLongW(hwnd: crate::Win32::Foundation::HWND, nindex: GET_CLASS_LONG_INDEX) -> u32;
     pub fn GetClassNameW(hwnd: crate::Win32::Foundation::HWND, lpclassname: crate::core::PWSTR, nmaxcount: i32) -> i32;
     pub fn GetClientRect(hwnd: crate::Win32::Foundation::HWND, lprect: *mut crate::Win32::Foundation::RECT) -> crate::core::BOOL;
     pub fn GetClipCursor(lprect: *mut crate::Win32::Foundation::RECT) -> crate::core::BOOL;
@@ -83,6 +84,7 @@ crate::link::link!("user32.dll" "system" {
     pub fn RegisterWindowMessageA(lpstring: crate::core::PCSTR) -> u32;
     pub fn RegisterWindowMessageW(lpstring: crate::core::PCWSTR) -> u32;
     pub fn SendMessageW(hwnd: crate::Win32::Foundation::HWND, msg: u32, wparam: crate::Win32::Foundation::WPARAM, lparam: crate::Win32::Foundation::LPARAM) -> crate::Win32::Foundation::LRESULT;
+    pub fn SetClassLongW(hwnd: crate::Win32::Foundation::HWND, nindex: GET_CLASS_LONG_INDEX, dwnewlong: i32) -> u32;
     pub fn SetCursor(hcursor: HCURSOR) -> HCURSOR;
     pub fn SetCursorPos(x: i32, y: i32) -> crate::core::BOOL;
     pub fn SetForegroundWindow(hwnd: crate::Win32::Foundation::HWND) -> crate::core::BOOL;

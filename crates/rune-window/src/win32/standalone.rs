@@ -67,7 +67,7 @@ pub(crate) fn create_standalone_hwnd(
 ) -> Option<isize> {
     let class_name = crate::platform::windows::class_name_wide("RuneStandaloneWindow", "Standalone");
     // SAFETY: registers the Win32 window class backed by `public_window_callback`.
-    unsafe { register_window_class(&class_name) };
+    unsafe { register_window_class(&class_name, 0) };
     let mut flags = WindowFlags::empty();
     if (style & WS_CAPTION) == WS_CAPTION { flags.insert(WindowFlags::MARKER_DECORATIONS); }
     if (style & WS_MAXIMIZE) != 0 { flags.insert(WindowFlags::MAXIMIZED); }

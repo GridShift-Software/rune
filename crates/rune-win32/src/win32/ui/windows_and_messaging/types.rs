@@ -4,6 +4,7 @@ use super::*;
 pub type FLASHWINFO_FLAGS = u32;
 pub type GDI_IMAGE_TYPE = u32;
 pub type GET_ANCESTOR_FLAGS = u32;
+pub type GET_CLASS_LONG_INDEX = i32;
 pub type GET_WINDOW_CMD = u32;
 pub type HCURSOR = *mut ::core::ffi::c_void;
 pub type HDWP = *mut ::core::ffi::c_void;

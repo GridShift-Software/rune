@@ -1,6 +1,7 @@
 //! IMM32 CJK composition reading, UTF-16 -> UTF-8 caret mapping, and candidate window anchoring.
 
 pub(crate) mod candidate;
+pub(crate) mod late;
 #[cfg(test)]
 mod tests;
 
@@ -222,6 +223,11 @@ impl ImeContext {
         if !unsafe { Self::system_has_ime() } {
             return;
         }
+        if late::refused(hwnd) {
+            if !allowed { return; }
+            // SAFETY: caller ensures `hwnd` is a live window of this UI thread.
+            unsafe { late::give(hwnd) };
+        }
         let flags = if allowed { IACE_DEFAULT } else { IACE_CHILDREN };
         // SAFETY: associates or disassociates the default IMM32 context on `hwnd`.
         crate::win32::ignore(unsafe { ImmAssociateContextEx(hwnd, ptr::null_mut(), flags) });
@@ -246,7 +252,7 @@ impl ImeContext {
         }
 
         // SAFETY: standard Win32 IMM availability and focus checks on the UI thread.
-        if !hwnd.is_null() && unsafe { Self::system_has_ime() && GetFocus() == hwnd } {
+        if !hwnd.is_null() && !late::refused(hwnd) && unsafe { Self::system_has_ime() && GetFocus() == hwnd } {
             // SAFETY: `hwnd` is a live focused window on this UI thread.
             let himc = unsafe { ImmGetContext(hwnd) };
             if !himc.is_null() {

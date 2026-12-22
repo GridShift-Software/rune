@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use rune_win32::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
+    CS_IME, CreateWindowExW, DefWindowProcW, DestroyWindow, GWLP_USERDATA, GetWindowLongPtrW,
     RegisterClassW, SPI_SETWORKAREA, SetWindowLongPtrW, WM_DISPLAYCHANGE, WM_DPICHANGED,
     WM_SETTINGCHANGE, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
@@ -40,6 +40,7 @@ impl Win32DisplayWatch {
         let hwnd = unsafe {
             let instance = GetModuleHandleW(std::ptr::null());
             let wc = WNDCLASSW {
+                style: CS_IME,
                 lpfnWndProc: Some(procedure),
                 hInstance: instance,
                 lpszClassName: class.as_ptr(),

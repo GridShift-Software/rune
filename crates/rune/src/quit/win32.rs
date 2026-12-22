@@ -24,7 +24,7 @@ use std::time::Duration;
 use rune_win32::Win32::Foundation::{HWND, LPARAM, LRESULT, TRUE, WPARAM};
 use rune_win32::Win32::System::LibraryLoader::GetModuleHandleW;
 use rune_win32::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
+    CS_IME, CreateWindowExW, DefWindowProcW, DispatchMessageW, EndMenu, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW,
     PostQuitMessage, QS_ALLINPUT, RegisterClassW, TranslateMessage, WM_QUIT, WNDCLASSW, WS_EX_TOOLWINDOW, WS_POPUP,
 };
 
@@ -53,7 +53,7 @@ pub(super) fn install(deliver: impl Fn(bool) -> bool + 'static) {
     // long as the process, on this (the UI) thread, and keeps no pointer to Rust state.
     let window = unsafe {
         let instance = GetModuleHandleW(std::ptr::null());
-        let wc = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
+        let wc = WNDCLASSW { style: CS_IME, lpfnWndProc: Some(procedure), hInstance: instance, lpszClassName: class.as_ptr(), ..std::mem::zeroed() };
         RegisterClassW(&wc);
         // Never shown, and a tool window, so nothing lists it: not the taskbar, Alt+Tab or a
         // relaunch looking for the app's front window. A popup has no caption for Windows to theme.
