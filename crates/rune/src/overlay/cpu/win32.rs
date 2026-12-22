@@ -38,6 +38,18 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) size: (u32, u32),
 }
 
+impl CpuOverlay {
+    /// The display's refreshes, as a poll's motion or the engine's own last saw them.
+    fn grid(&self) -> Option<crate::window::poll_pace::VSyncGrid> {
+        self.poll_pace.previous_grid().or(self.pace_grid)
+    }
+
+    /// Whether the refresh that ends at the tick `next` has its frame.
+    fn refresh_is_taken(&self, next: crate::time::Instant) -> bool {
+        crate::window::poll_pace::refresh_is_taken(next, self.grid(), self.shown_at)
+    }
+}
+
 impl OverlayCore {
     /// Whether this overlay should run on the Windows CPU layered path right now.
     pub(in crate::overlay) fn uses_cpu_layered(&mut self, app: &dyn OverlayApp) -> bool {
@@ -500,14 +512,12 @@ impl OverlayCore {
             || app.rt().has_input_waiting()
             || app.rt().has_pending_after_presented()
             || self.after_committed.has_waiting_commit();
-        let waits = |next: &crate::time::Instant| {
-            !dirty || self.cpu.as_ref().is_none_or(|cpu| {
-                crate::window::poll_pace::refresh_is_taken(*next, cpu.pace_grid, cpu.shown_at)
-            })
-        };
+        // The tick the next frame of a motion comes at, the engine's own or a poll's.
+        let tick = self.backoff.deadline().into_iter().chain(self.cpu.as_ref().and_then(|cpu| cpu.poll_pace.tick())).min();
         let gate = frame::Gate {
             prewarm: false, occluded: false, awaiting_frame: false,
-            dirty, idle: self.idle, retry: self.backoff.deadline().filter(waits),
+            dirty, idle: self.idle,
+            retry: tick.filter(|next| !dirty || self.cpu.as_ref().is_none_or(|cpu| cpu.refresh_is_taken(*next))),
             missed_this_turn: self.turn_frame.missed(),
             held: self.frame_hold.is_holding(),
         };
@@ -579,7 +589,9 @@ impl OverlayCore {
             }
         }
         if let Some(cpu) = self.cpu.as_mut() {
-            cpu.first_wake.step(crate::window::poll_pace::FirstWakeEvent::Ran { presented });
+            let next = cpu.grid().map_or(now + crate::window::TIMER_FRAME, |g| crate::window::poll_pace::next_tick(now, g));
+            let taken = presented || cpu.refresh_is_taken(next);
+            cpu.first_wake.step(crate::window::poll_pace::FirstWakeEvent::Ran { taken });
         }
         self.note_overlay_committed(app, false, committed);
         let submitted = crate::time::now();

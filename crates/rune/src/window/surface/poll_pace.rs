@@ -221,6 +221,14 @@ impl PollPace {
         }
     }
 
+    /// The tick a poll that keeps asking gets its next frame at. `None` when none is waited for.
+    pub(crate) fn tick(&self) -> Option<Instant> {
+        match *self {
+            PollPace::Armed { at, .. } => Some(at),
+            PollPace::Idle | PollPace::Cached { .. } | PollPace::Fallback { .. } => None,
+        }
+    }
+
     /// The last sampled display grid, so re-sampling on a mixed-rate monitor keeps phase.
     pub(crate) fn previous_grid(&self) -> Option<VSyncGrid> {
         match *self {
@@ -280,7 +288,8 @@ impl PollPace {
 /// A poll that keeps asking (`Tx::wake_after(Duration::ZERO)`) animates, and gets one frame a
 /// refresh. A poll that met a request from outside and had nothing to show for it yet asks the same
 /// way, and held to the tick its answer came up to a refresh late. Its first wake runs at once, and
-/// only that one: a poll never turns the loop by itself, and no refresh gets two frames from it.
+/// only that one: a poll never turns the loop by itself, and a refresh that has its frame gets no
+/// other from it.
 #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum FirstWake {
@@ -289,7 +298,7 @@ pub(crate) enum FirstWake {
     Held,
     /// A poll's wake fell due, so the frame to come is the poll's own.
     Own,
-    /// The last frame was asked for from outside and presented nothing.
+    /// The last frame was asked for from outside, and its refresh has none on the screen yet.
     Free,
 }
 
@@ -298,8 +307,8 @@ pub(crate) enum FirstWake {
 pub(crate) enum FirstWakeEvent {
     /// A poll's wake fell due.
     Due,
-    /// A frame ran.
-    Ran { presented: bool },
+    /// A frame ran. `taken`: its refresh has a frame, this one or one before it.
+    Ran { taken: bool },
 }
 
 #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
@@ -307,7 +316,7 @@ impl FirstWake {
     pub(crate) fn step(&mut self, event: FirstWakeEvent) {
         *self = match (*self, event) {
             (_, FirstWakeEvent::Due) => Self::Own,
-            (Self::Held | Self::Free, FirstWakeEvent::Ran { presented: false }) => Self::Free,
+            (Self::Held | Self::Free, FirstWakeEvent::Ran { taken: false }) => Self::Free,
             (_, FirstWakeEvent::Ran { .. }) => Self::Held,
         };
     }
@@ -325,9 +334,10 @@ impl FirstWake {
 /// Whether the refresh that ends at the tick `next` has its frame, for a host that presents without
 /// waiting for the display and last showed one at `shown`.
 ///
-/// While something moves, every frame waits for its tick, also one asked for from outside. But what
-/// moves may leave the picture as it is (a changed scale that still settles, a colour on its last
-/// steps), and then the refresh is free: a request is drawn at once, as it is at rest.
+/// While something moves, the engine's own motion or a poll that keeps asking, every frame waits for
+/// its tick, also one asked for from outside. But what moves may leave the picture as it is (a changed
+/// scale that still settles, a colour on its last steps), and then the refresh is free: a request is
+/// drawn at once, as it is at rest.
 #[cfg_attr(not(any(test, target_os = "windows")), allow(dead_code))]
 pub(crate) fn refresh_is_taken(next: Instant, grid: Option<VSyncGrid>, shown: Option<Instant>) -> bool {
     let interval = grid.map_or(TIMER_FRAME, |g| g.interval);

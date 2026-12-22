@@ -474,7 +474,7 @@ fn an_empty_answer_is_followed_at_once_and_no_refresh_gets_two_frames() {
             if presented {
                 shown.push(host.now());
             }
-            first_wake.step(FirstWakeEvent::Ran { presented });
+            first_wake.step(FirstWakeEvent::Ran { taken: presented });
             host.sync(Some(grid));
             let Some(due) = first_wake.deadline(host.rt.core()).or_else(|| host.wake_deadline()) else { break };
             assert!(run < 5, "a poll that is done asks for no more");
@@ -496,13 +496,33 @@ fn only_a_request_from_outside_frees_the_first_wake() {
     // A poll whose own frames show nothing keeps to the ticks: it would turn the loop otherwise.
     for _ in 0..3 {
         wake.step(FirstWakeEvent::Due);
-        wake.step(FirstWakeEvent::Ran { presented: false });
+        wake.step(FirstWakeEvent::Ran { taken: false });
         assert_eq!(wake, FirstWake::Held);
     }
-    wake.step(FirstWakeEvent::Ran { presented: false });
+    wake.step(FirstWakeEvent::Ran { taken: false });
     assert_eq!(wake, FirstWake::Free);
-    wake.step(FirstWakeEvent::Ran { presented: true });
+    wake.step(FirstWakeEvent::Ran { taken: true });
     assert_eq!(wake, FirstWake::Held, "a refresh that has its frame has no room for another");
+}
+
+#[test]
+fn a_request_waits_for_the_tick_of_a_poll_that_animates() {
+    let period = Duration::from_nanos(16_666_667);
+    let mut host = SteppedHost::new(late_answer);
+    host.rt.state = 0;
+    let grid = VSyncGrid { timebase: host.wall_start, interval: period };
+    host.seek_to(host.wall_start + 3 * period + Duration::from_millis(1));
+    let (mut taken, mut shown) = (Vec::new(), None);
+    loop {
+        host.rt.frame(0.0);
+        if host.rt.state > 1 { shown = Some(host.now()); }
+        host.sync(Some(grid));
+        let Some(tick) = host.pace.tick() else { break };
+        assert_eq!(Some(tick), host.wake_deadline(), "the loop wakes for the frame that was held");
+        taken.push(refresh_is_taken(tick, Some(grid), shown));
+        host.seek_to(tick);
+    }
+    assert_eq!(taken, [false, true, true, true], "only the refresh with nothing to show has room for a request");
 }
 
 #[test]
