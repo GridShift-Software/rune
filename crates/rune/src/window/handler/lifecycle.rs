@@ -58,8 +58,10 @@ impl Windows {
             this.on_display_close.extend(on_display_close);
             this.session_lock.resumed(event_loop, &this.proxy);
             this.connect_overlays(overlays, event_loop);
-            // After the overlays' first frame, which waits for nothing here: the watch compares
-            // what it first reads with `displays`, so a change in between is still reported.
+            // After the overlays' first frame, which waits for nothing here. For an app with hooks the
+            // watch compares what it first reads with `displays`, so they hear of a change in between.
+            // Without hooks nothing in the engine asks, and the read costs a launch more than the case
+            // is worth: a display that comes in that millisecond is on the list from the next change.
             this.display_watch.add_hooks(on_displays, event_loop, Some(&displays), &this.proxy);
             // A launch with no window makes its menu bar now; a window's first frame made it.
             #[cfg(target_os = "macos")]
