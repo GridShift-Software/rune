@@ -307,16 +307,22 @@ fn pop_layer(layers: &mut Vec<Layer>, acc: &mut [u8]) {
     }
 }
 
+static DRAWINGS_GAUGE: procwatch::Gauge = procwatch::Gauge::heap("rune.text.icon_drawings");
+
 /// The drawings of icons that move or grow, for the masks they take next. All go at rest.
-#[derive(Default)]
 pub(crate) struct Drawings {
     kept: FxHashMap<IconCacheKey, Drawing>,
-    bytes: usize,
+    lease: procwatch::Lease,
+}
+
+impl Default for Drawings {
+    fn default() -> Self { Self { kept: FxHashMap::default(), lease: procwatch::Lease::empty(&DRAWINGS_GAUGE) } }
 }
 
 impl Drawings {
     /// Bytes kept at the most: some fifty icons of the usual two or three paths.
-    const MOST: usize = 96 * 1024;
+    pub(super) const MOST_BYTES: usize = 96 * 1024;
+    pub(super) const MOST: usize = 64;
 
     /// The drawing of `icon`, read now or before. `None` for one that needs its body again for each
     /// mask, a clip's or a moving picture's, for one too long to keep, and for one without a box.
@@ -327,10 +333,13 @@ impl Drawings {
             }
             let drawing = Drawing::read(icon.body, icon.view_box()?);
             let weight = drawing.weight();
-            if self.bytes + weight > Self::MOST {
+            if weight > Self::MOST_BYTES {
+                return None;
+            }
+            if self.kept.len() == Self::MOST || self.lease.bytes() + weight > Self::MOST_BYTES {
                 self.clear();
             }
-            self.bytes += weight;
+            self.lease.set(self.lease.bytes() + weight);
             self.kept.insert(key, drawing);
         }
         self.have(key)
@@ -343,4 +352,7 @@ impl Drawings {
 
     #[cfg(test)]
     pub(super) fn len(&self) -> usize { self.kept.len() }
+
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> usize { self.lease.bytes() }
 }

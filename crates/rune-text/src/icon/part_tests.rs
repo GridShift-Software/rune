@@ -140,6 +140,27 @@ fn a_kept_drawing_covers_what_its_markup_does() {
 }
 
 #[test]
+fn drawings_are_bound_in_number_and_in_bytes() {
+    let kept = |drawings: &mut drawing::Drawings, key: u64, lines: usize| {
+        let body = format!(r#"<path d="M1 1{}"/>"#, "h1".repeat(lines)).leak();
+        let icon = Icon { name: "part-bound", view: 24.0, body };
+        drawings.of(IconCacheKey::Dynamic(key), dynamic::IconData::from_icon(&icon)).is_some()
+    };
+    let (most, most_bytes) = (drawing::Drawings::MOST, drawing::Drawings::MOST_BYTES);
+    for lines in [3, 1500] {
+        let mut drawings = drawing::Drawings::default();
+        for key in 0..200 {
+            assert!(kept(&mut drawings, key, lines), "{lines} lines");
+            assert!(drawings.len() <= most && drawings.bytes() <= most_bytes, "{lines} lines");
+        }
+        drawings.clear();
+        assert_eq!((drawings.len(), drawings.bytes()), (0, 0));
+    }
+    let mut drawings = drawing::Drawings::default();
+    assert!(!kept(&mut drawings, 0, 15_000) && drawings.len() == 0, "one that is over the limit by itself");
+}
+
+#[test]
 fn an_icon_that_needs_its_markup_again_is_not_kept() {
     let mut drawings = drawing::Drawings::default();
     for body in [
