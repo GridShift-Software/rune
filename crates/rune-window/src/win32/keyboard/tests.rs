@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use rune_win32::Win32::Foundation::HWND;
 use rune_win32::Win32::UI::Input::KeyboardAndMouse::{
@@ -44,8 +44,68 @@ fn synthetic_layout(hkl: u64, has_alt_graph: bool) -> Arc<Layout> {
     ))
 }
 
+/// A dead key typed on one thread waits for the next key of any other, so one test at a time.
+fn no_other_dead_key() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// While a dead key waits, `ToUnicodeEx` composes with it whatever it translates. A table built
+/// then would hold the accent for good, and take shortcuts like Ctrl+Shift+Z with it.
+#[test]
+fn a_table_built_while_a_dead_key_waits_is_not_kept() {
+    if !preserves_dead_key_state() {
+        return;
+    }
+    let _alone = no_other_dead_key();
+    // SAFETY: counts, then lists the layouts this session has.
+    let had = unsafe {
+        let mut list = vec![ptr::null_mut(); GetKeyboardLayoutList(0, ptr::null_mut()).max(0) as usize];
+        GetKeyboardLayoutList(list.len() as i32, list.as_mut_ptr());
+        list
+    };
+    let klid = encode_wide("00020409");
+    // SAFETY: loads US-International without activating it or notifying the shell.
+    let hkl = unsafe { LoadKeyboardLayoutW(klid.as_ptr(), KLF_NOTELLSHELL) };
+    if hkl.is_null() {
+        return;
+    }
+    let give = |vk: u16, held: &[u16]| {
+        let (mut state, mut buf) = ([0u8; 256], [0u16; 8]);
+        for &key in held {
+            state[usize::from(key)] = 0x80;
+        }
+        // SAFETY: a scancode query and a translation into `buf` on a layout this test loaded.
+        unsafe {
+            let scancode = MapVirtualKeyExW(u32::from(vk), MAPVK_VK_TO_VSC_EX, hkl);
+            ToUnicodeEx(u32::from(vk), scancode, state.as_ptr(), buf.as_mut_ptr(), 8, 0, hkl)
+        }
+    };
+    give(VK_SPACE, &[]);
+    let layout = LayoutCache::prepare_layout(hkl as usize as u64);
+    let shift_z = || layout.get_key(WindowsModifiers::SHIFT, false, u16::from(b'Z'), &PhysicalKey::Code(KeyCode::KeyZ));
+    let z = Key::Character(SmolStr::new("Z"));
+
+    if give(VK_OEM_7, &[VK_SHIFT]) < 0 {
+        let built = layout.built_tables();
+        assert_ne!(shift_z(), z, "the accent waits, and is in what this key gives");
+        assert_eq!(layout.built_tables(), built);
+        give(VK_SPACE, &[]);
+        assert_eq!(shift_z(), z);
+        assert_eq!(layout.built_tables(), built + 1);
+        assert!(give(VK_OEM_7, &[VK_SHIFT]) < 0);
+        assert_eq!(shift_z(), z, "a table built before is not asked again");
+        give(VK_SPACE, &[]);
+    }
+    if !had.contains(&hkl) {
+        // SAFETY: unloads the layout this test loaded and never activated.
+        ignore(unsafe { UnloadKeyboardLayout(hkl) });
+    }
+}
+
 #[test]
 fn a_layout_builds_a_modifier_table_when_a_key_first_needs_it() {
+    let _alone = no_other_dead_key();
     let hkl = LayoutCache::current_layout().hkl;
     let layout = LayoutCache::prepare_layout(hkl);
     let eager = !preserves_dead_key_state();
@@ -354,6 +414,7 @@ fn decode_dead_key_and_live_to_unicode_preserve_state() {
     if !preserves_dead_key_state() {
         return;
     }
+    let _alone = no_other_dead_key();
 
     // Probe US-International (`00020409`) without activating it; skip cleanly if unavailable.
     // SAFETY: queries count of currently loaded keyboard layouts.

@@ -172,7 +172,8 @@ pub(crate) struct Layout {
     pub(crate) numlock_on_keys: HashMap<u16, Key>,
     pub(crate) numlock_off_keys: HashMap<u16, Key>,
     /// One table per modifier state, built the first time a key is pressed in it (about half a
-    /// millisecond): most apps never see most of the sixteen, and an overlay may see none.
+    /// millisecond): most apps never see most of the sixteen, and an overlay may see none. One
+    /// built while a dead key waits is used once and not kept ([`Self::look_up`]).
     keys: [OnceLock<KeyTable>; MOD_STATES],
     pub(crate) has_alt_graph: bool,
 }
@@ -192,11 +193,25 @@ impl Layout {
         Self { hkl, numlock_on_keys: HashMap::new(), numlock_off_keys: HashMap::new(), keys, has_alt_graph }
     }
 
-    fn table(&self, mods: WindowsModifiers) -> &[(KeyCode, Key)] {
-        let Some(slot) = self.keys.get(usize::from(mods.bits())) else { return &[] };
-        slot.get_or_init(|| {
-            alt_graph_table(LayoutCache::prepare_keys(self.hkl, mods, |_, _| {}), self.has_alt_graph)
-        })
+    fn build_table(&self, mods: WindowsModifiers) -> KeyTable {
+        alt_graph_table(LayoutCache::prepare_keys(self.hkl, mods, |_, _| {}), self.has_alt_graph)
+    }
+
+    /// What `code` gives under `mods`.
+    fn look_up(&self, mods: WindowsModifiers, code: KeyCode) -> Option<Key> {
+        let of = |table: &KeyTable| table.iter().find(|(held, _)| *held == code).map(|(_, key)| key.clone());
+        let slot = self.keys.get(usize::from(mods.bits()))?;
+        if let Some(table) = slot.get() {
+            return of(table);
+        }
+        let table = self.build_table(mods);
+        let key = of(&table);
+        // `ToUnicodeEx` composes whatever it translates with a dead key that waits, also when told
+        // to leave it alone, so such a table is right for this key press alone.
+        if !dead_key_waits(self.hkl) {
+            slot.set(table).ok();
+        }
+        key
     }
 
     #[cfg(test)]
@@ -224,13 +239,22 @@ impl Layout {
         } else if let Some(key) = self.numlock_off_keys.get(&vkey) {
             return key.clone();
         }
-        if let PhysicalKey::Code(code) = physical_key {
-            if let Some((_, key)) = self.table(mods).iter().find(|(held, _)| held == code) {
-                return key.clone();
-            }
+        if let PhysicalKey::Code(code) = physical_key
+            && let Some(key) = self.look_up(mods, *code)
+        {
+            return key;
         }
         Key::Unidentified(native_code)
     }
+}
+
+/// Whether a dead key typed before waits for the next one: a space then gives its accent.
+fn dead_key_waits(locale_id: u64) -> bool {
+    let hkl = hkl_from_u64(locale_id);
+    let vk = u32::from(VK_SPACE);
+    // SAFETY: valid VK, map type, and HKL handle.
+    let scancode = unsafe { MapVirtualKeyExW(vk, MAPVK_VK_TO_VSC_EX, hkl) };
+    matches!(LayoutCache::to_unicode_string(&[0u8; 256], vk, scancode, hkl), ToUnicodeResult::Str(s) if s != " ")
 }
 
 /// `table` with Right Alt as AltGr when the layout has one.
@@ -339,8 +363,8 @@ impl LayoutCache {
         // Where `ToUnicodeEx` can't leave a pending dead key alone, no table may be built between
         // two key presses: all of them are built now.
         if !preserves_dead_key_state() {
-            for bits in 0..WindowsModifiers::FLAGS_END.bits() {
-                layout.table(WindowsModifiers::from_bits_retain(bits));
+            for (bits, slot) in (0..).zip(&layout.keys) {
+                slot.get_or_init(|| layout.build_table(WindowsModifiers::from_bits_retain(bits)));
             }
         }
         layout
