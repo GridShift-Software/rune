@@ -441,6 +441,33 @@ fn vote_axis(old: &[Instance], scene: &Scene<'_>, scratch: &mut ScrollScratch, a
     (count >= 8 && rect[2] > rect[0] && rect[3] > rect[1]).then_some((dx, dy, rect))
 }
 
+/// Which frames of a long motion look for a scroll. One that starts from rest is found on its
+/// first frame. In a motion that keeps showing none, the search comes at longer and longer
+/// intervals, so one that starts there is found up to [`Search::LONGEST`] frames late; those
+/// frames repaint what moved, which gives the same pixels.
+#[derive(Default)]
+pub(super) struct Search {
+    wait: u8,
+    left: u8,
+}
+
+impl Search {
+    const LONGEST: u8 = 7;
+
+    /// Whether this frame looks.
+    pub(super) fn due(&mut self) -> bool {
+        let due = self.left == 0;
+        self.left = self.left.saturating_sub(1);
+        due
+    }
+
+    /// What the frame that looked found.
+    pub(super) fn found(&mut self, scroll: bool) {
+        self.wait = if scroll { 0 } else { (self.wait * 2).clamp(1, Self::LONGEST) };
+        self.left = self.wait;
+    }
+}
+
 /// The shift that explains this frame, if one does: the whole-pixel `(dx, dy)` most of the moved
 /// instances agree on, across vertical, horizontal, and 2D shifts.
 pub(super) fn plan<'a>(

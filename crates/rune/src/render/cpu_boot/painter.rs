@@ -77,6 +77,7 @@ pub struct CpuPainter {
     redo: Vec<bool>,
     /// Persistent scratch buffers reused across scroll, backdrop-blur, effect-backdrop, and mask-fill frames.
     scroll_scratch: scroll::ScrollScratch,
+    scroll_search: scroll::Search,
     blur_scratch: backdrop::BlurScratch,
     effect_scratch: effect::CpuEffectScratch,
     effect_backdrops_hash: u64,
@@ -154,6 +155,7 @@ impl CpuPainter {
             flats: Vec::new(),
             redo: Vec::new(),
             scroll_scratch: scroll::ScrollScratch::default(),
+            scroll_search: scroll::Search::default(),
             blur_scratch: backdrop::BlurScratch::default(),
             effect_scratch: effect::CpuEffectScratch::default(),
             effect_backdrops_hash: 0,
@@ -443,7 +445,10 @@ impl CpuPainter {
         let clear_changed = self.clear != scene.clear.map(f32::to_bits);
         let atlas_reset = self.resets != scene.atlas_resets;
         let planning = crate::time::now();
-        let mut shift = if all || resized || clear_changed || atlas_reset || by_hash < MIN_SCROLL_TILES { None } else { self.prev.as_ref().and_then(|p| scroll::plan(p, scene, bins, &self.image_stamps, &Threads { pool: &self.pool, extra: self.pool.threads() - 1 }, &mut self.scroll_scratch)) };
+        let moved = !(all || resized || clear_changed || atlas_reset || by_hash < MIN_SCROLL_TILES);
+        if !moved { self.scroll_search = scroll::Search::default(); }
+        let look = moved && self.scroll_search.due();
+        let mut shift = if !look { None } else { self.prev.as_ref().and_then(|p| scroll::plan(p, scene, bins, &self.image_stamps, &Threads { pool: &self.pool, extra: self.pool.threads() - 1 }, &mut self.scroll_scratch)) };
         let touched = |s: &scroll::Shift<'_>, t: usize| {
             let (tx, ty) = (t as u32 % bins.cols, t as u32 / bins.cols);
             tx * TILE_W < s.rect[2] && (tx + 1) * TILE_W > s.rect[0] && ty * TILE_H < s.rect[3] && (ty + 1) * TILE_H > s.rect[1]
@@ -479,6 +484,7 @@ impl CpuPainter {
                 }
             }
         }
+        if look { self.scroll_search.found(shift.is_some()); }
         let moving = crate::time::now();
         if let Some(s) = &shift {
             let movers = (s.clean.iter().filter(|&&c| c).count() / TILES_PER_THREAD).min(self.pool.threads() - 1);
