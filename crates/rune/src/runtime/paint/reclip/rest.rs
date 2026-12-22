@@ -13,8 +13,20 @@ use crate::runtime::paint::state::PaintState;
 pub(in crate::runtime::paint) const LARGE_ALLOC_BYTES: usize = 128 * 1024;
 
 /// The most entries any buffer keeps room for without having them. A view of a few nodes paints
-/// from two dozen such buffers, each its own allocation of up to 300 bytes an entry.
+/// from two dozen such buffers, each its own allocation of up to 600 bytes an entry.
 const FEW: usize = 16;
+
+/// The most bytes of such room that a buffer keeps at rest. The next frame asks for what it needs.
+const FEW_BYTES: usize = 512;
+
+/// The entries of a `Vec<T>` whose room outlives a rest without them.
+#[inline]
+const fn few_at_rest<T>(floor: usize) -> usize {
+    let bytes = if size_of::<T>() == 0 { 1 } else { size_of::<T>() };
+    let few = FEW_BYTES / bytes;
+    let few = if few < FEW { few } else { FEW };
+    if few < floor { few } else { floor }
+}
 
 /// The slack a buffer of `len` keeps at least: a quarter of `floor`, at most 16 entries, and at
 /// most as many as it holds.
@@ -92,11 +104,11 @@ pub(in crate::runtime::paint) fn shrink_tight_vec<T>(v: &mut Vec<T>, floor: usiz
 }
 
 /// Shrinks a live vector symmetrically: `headroom_for::<T>(v.len(), floor)` on periodic active
-/// `trim_unused` (`idle_rest = false`) and exact `1.0×` (with `floor`, or [`FEW`]) on idle `rest`
+/// `trim_unused` (`idle_rest = false`) and exact `1.0×` (at least [`few_at_rest`]) on idle `rest`
 /// (`idle_rest = true`).
 #[inline]
 pub(in crate::runtime) fn shrink_live_vec<T>(v: &mut Vec<T>, floor: usize, idle_rest: bool) {
-    let target = if idle_rest { v.len().max(floor.min(FEW)) } else { headroom_for::<T>(v.len(), floor) };
+    let target = if idle_rest { v.len().max(few_at_rest::<T>(floor)) } else { headroom_for::<T>(v.len(), floor) };
     if v.capacity() > target {
         v.shrink_to(target);
     }
@@ -112,10 +124,10 @@ pub(in crate::runtime::paint) fn shrink_tight_clear<T>(v: &mut Vec<T>, floor: us
 }
 
 /// Clears `v` and shrinks its capacity to `headroom_for::<T>(live_len, floor)` on active trim
-/// (matching `reserve_twin_headroom`) or `floor`, at most [`FEW`], on idle rest.
+/// (matching `reserve_twin_headroom`) or [`few_at_rest`] on idle rest.
 #[inline]
 fn shrink_twin_clear<T>(v: &mut Vec<T>, live_len: usize, floor: usize, idle_rest: bool) {
-    let target = if idle_rest { floor.min(FEW) } else { headroom_for::<T>(live_len, floor) };
+    let target = if idle_rest { few_at_rest::<T>(floor) } else { headroom_for::<T>(live_len, floor) };
     shrink_tight_clear(v, target);
 }
 

@@ -991,6 +991,6 @@ fn large_instance_twins_settle_in_one_power_of_two_bucket_during_pan_and_trim() 
     shrink_live_vec(&mut cur_inst, 64, true);
     k.rest_with_side_tables(64, live_len, live_hits, 0, (0, 0, 0, 0), true);
     assert_eq!(cur_inst.capacity(), live_len);
-    assert!(k.instances.capacity() <= 64);
+    assert!(k.instances.capacity() * size_of::<Instance>() <= 512, "a rest leaves room by the byte");
     assert!(k.overlay.capacity() <= 32 && k.help.capacity() <= 32 && k.drop.capacity() <= 32);
 }
