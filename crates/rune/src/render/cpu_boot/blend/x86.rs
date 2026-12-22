@@ -129,9 +129,9 @@ pub(super) fn over_bgra8_row_sse2(dst: &mut [u8], src: &[u8]) {
     unsafe {
         let (zero, c128, c255) = (_mm_setzero_si128(), _mm_set1_epi16(128), _mm_set1_epi16(255));
         for (d, s) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
-            if *s == [0; 16] { continue; }
-            if (s[3] & s[7] & s[11] & s[15]) == 255 { d.copy_from_slice(s); continue; }
             let sv = _mm_loadu_si128(s.as_ptr().cast::<__m128i>());
+            if _mm_movemask_epi8(_mm_cmpeq_epi8(sv, zero)) == 0xffff { continue; }
+            if (s[3] & s[7] & s[11] & s[15]) == 255 { d.copy_from_slice(s); continue; }
             let dv = _mm_loadu_si128(d.as_ptr().cast::<__m128i>());
             let (s_lo, s_hi) = (_mm_unpacklo_epi8(sv, zero), _mm_unpackhi_epi8(sv, zero));
             let a_lo = _mm_shufflehi_epi16::<0xff>(_mm_shufflelo_epi16::<0xff>(s_lo));
@@ -148,8 +148,8 @@ pub(super) fn over_bgra8_row_by_sse2(dst: &mut [u8], src: &[u8], opacity: f32) {
     unsafe {
         let (k, byte) = (_mm_set1_ps(opacity / 255.0), _mm_set1_epi32(0xff));
         for (d, s) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
-            if *s == [0; 16] { continue; }
             let sv = _mm_loadu_si128(s.as_ptr().cast::<__m128i>());
+            if _mm_movemask_epi8(_mm_cmpeq_epi8(sv, _mm_setzero_si128())) == 0xffff { continue; }
             let b = _mm_mul_ps(_mm_cvtepi32_ps(_mm_and_si128(sv, byte)), k);
             let g = _mm_mul_ps(_mm_cvtepi32_ps(_mm_and_si128(_mm_srli_epi32::<8>(sv), byte)), k);
             let r = _mm_mul_ps(_mm_cvtepi32_ps(_mm_and_si128(_mm_srli_epi32::<16>(sv), byte)), k);
@@ -287,9 +287,9 @@ pub(super) unsafe fn over_bgra8_row_avx2(dst: &mut [u8], src: &[u8]) {
     unsafe {
         let (zero, c128, c255) = (_mm256_setzero_si256(), _mm256_set1_epi16(128), _mm256_set1_epi16(255));
         for (d, s) in dst.as_chunks_mut::<32>().0.iter_mut().zip(src.as_chunks::<32>().0) {
-            if *s == [0; 32] { continue; }
-            if (s[3] & s[7] & s[11] & s[15] & s[19] & s[23] & s[27] & s[31]) == 255 { d.copy_from_slice(s); continue; }
             let sv = _mm256_loadu_si256(s.as_ptr().cast::<__m256i>());
+            if _mm256_testz_si256(sv, sv) != 0 { continue; }
+            if (s[3] & s[7] & s[11] & s[15] & s[19] & s[23] & s[27] & s[31]) == 255 { d.copy_from_slice(s); continue; }
             let dv = _mm256_loadu_si256(d.as_ptr().cast::<__m256i>());
             let (s_lo, s_hi) = (_mm256_unpacklo_epi8(sv, zero), _mm256_unpackhi_epi8(sv, zero));
             let a_lo = _mm256_shufflehi_epi16::<0xff>(_mm256_shufflelo_epi16::<0xff>(s_lo));
@@ -307,8 +307,8 @@ pub(super) unsafe fn over_bgra8_row_by_avx2(dst: &mut [u8], src: &[u8], opacity:
     unsafe {
         let (k, byte) = (_mm256_set1_ps(opacity / 255.0), _mm256_set1_epi32(0xff));
         for (d, s) in dst.as_chunks_mut::<32>().0.iter_mut().zip(src.as_chunks::<32>().0) {
-            if *s == [0; 32] { continue; }
             let sv = _mm256_loadu_si256(s.as_ptr().cast::<__m256i>());
+            if _mm256_testz_si256(sv, sv) != 0 { continue; }
             let b = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_and_si256(sv, byte)), k);
             let g = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32::<8>(sv), byte)), k);
             let r = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32::<16>(sv), byte)), k);
