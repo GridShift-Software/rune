@@ -1,0 +1,1 @@
+- Add `OverlayHandle::redraw`: one frame for a picture the app paints itself (`OverlaySpec::scene_paint`), without running the view. At rest it draws in the turn of the event loop it wakes, where a timer could wait for the next refresh.

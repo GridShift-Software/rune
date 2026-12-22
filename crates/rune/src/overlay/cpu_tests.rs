@@ -623,6 +623,21 @@ fn a_scene_may_keep_its_picture_until_something_else_changes() {
 }
 
 #[test]
+fn a_redraw_asks_for_a_frame_and_updates_nothing() {
+    let host = crate::tooling::AppSpec::new("host", (300.0, 200.0), || (), |_, _| el());
+    let spec = OverlaySpec::new("island", (64.0, 32.0), |_: &(), _| el()).renderer(RendererKind::Cpu);
+    let (overlay, handle) = crate::overlay::app::Overlay::new(spec, (), &host);
+    handle.redraw();
+    handle.redraw();
+    let asked = std::mem::take(&mut *overlay.shared.core.requests.lock().unwrap());
+    assert!(asked.redraw && asked.has_pending() && !asked.woken);
+    assert!(overlay.shared.updates.lock().unwrap().is_empty(), "an update would run the view");
+    handle.close();
+    handle.redraw();
+    assert!(!overlay.shared.core.requests.lock().unwrap().redraw, "a closed overlay takes no request");
+}
+
+#[test]
 fn cpu_overlay_subscribes_text_scale_and_repaints_on_system_text_scale_change() {
     let tracked = Cell::new(false);
     let followed = Cell::new(false);

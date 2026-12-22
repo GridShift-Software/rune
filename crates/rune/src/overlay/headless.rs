@@ -600,7 +600,7 @@ impl HeadlessOverlay {
         if let Some(insets) = req.span_insets { self.host.core.wayland_layer.span_insets = insets; }
         if let Some(level) = req.macos_level { self.host.core.macos_level = Some(level); }
         if let Some(backdrop) = req.window_backdrop { self.host.core.window_backdrop = backdrop; }
-        if req.woken { self.host.core.dirty = true; }
+        if req.woken || req.redraw { self.host.core.dirty = true; }
 
         if let Some(vis) = req.visibility {
             match vis {

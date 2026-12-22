@@ -102,6 +102,7 @@ impl SharedCore {
     fn hide(&self) { self.request(|q| q.visibility = Some(Visibility::Hide(Duration::ZERO))); }
     fn fade_in(&self, duration: Duration) { self.request(|q| q.visibility = Some(Visibility::Show(duration))); }
     fn fade_out(&self, duration: Duration) { self.request(|q| q.visibility = Some(Visibility::Hide(duration))); }
+    fn redraw(&self) { self.request(|q| q.redraw = true); }
     fn availability(&self) -> Availability {
         match self.availability.load(Ordering::Acquire) {
             1 => Availability::Available,
@@ -368,6 +369,14 @@ impl<T: 'static> OverlayHandle<T> {
         let rejected = self.shared.updates.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(Box::new(f));
         if let Some(f) = rejected { drop(f); } else { self.shared.core.wake(); }
     }
+
+    /// Draws one frame without running the view, for a picture the app paints itself
+    /// ([`OverlaySpec::scene_paint`](crate::OverlaySpec::scene_paint)). It draws in the turn of the
+    /// event loop this wakes, or at the next refresh while something already moves. The poll runs,
+    /// as for every frame. Calls before that frame collapse into one, and a hidden overlay draws
+    /// when it next shows.
+    #[inline(always)]
+    pub fn redraw(&self) { self.shared.core.redraw(); }
 
     #[inline(always)]
     pub fn availability(&self) -> Availability { self.shared.core.availability() }

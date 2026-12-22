@@ -427,6 +427,7 @@ impl OverlayCore {
             self.sync_native_follow();
         }
         self.apply_wake(app, requests.woken);
+        self.dirty |= requests.redraw;
         let mut at = self.at;
         at.edge = requests.edge.unwrap_or(at.edge);
         at.margin = requests.margin.unwrap_or(at.margin);

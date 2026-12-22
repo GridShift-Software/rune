@@ -398,12 +398,12 @@ impl<T: 'static> OverlaySpec<T> {
         /// something moves, for another frame at the next refresh.
         ///
         /// Such a frame builds nothing: let `poll` return true only when the view itself changed,
-        /// and start a motion with `Tx::wake_after(Duration::ZERO)`, from outside in an
-        /// [`OverlayHandle::update_if`](crate::OverlayHandle::update_if) that returns false. A frame
-        /// drawn for a timer or the pointer costs next to nothing when the picture is the same and
-        /// the app says so with [`ScenePaint::keep`](crate::ScenePaint::keep). The view still gives
-        /// the overlay its size, its pointer regions and its accessibility tree. Ignored on the GPU
-        /// path and on other platforms, so pair it with [`Self::cpu_only`].
+        /// and start a motion with [`OverlayHandle::redraw`](crate::OverlayHandle::redraw), or with
+        /// `Tx::wake_after(Duration::ZERO)` where there is a `Tx`. A frame drawn for a timer or the
+        /// pointer costs next to nothing when the picture is the same and the app says so with
+        /// [`ScenePaint::keep`](crate::ScenePaint::keep). The view still gives the overlay its size,
+        /// its pointer regions and its accessibility tree. Ignored on the GPU path and on other
+        /// platforms, so pair it with [`Self::cpu_only`].
         ///
         /// ```no_run
         /// use rune::{OverlaySpec, RendererKind, SceneClip, el};

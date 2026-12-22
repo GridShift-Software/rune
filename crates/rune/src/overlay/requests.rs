@@ -263,6 +263,8 @@ pub(crate) struct Requests {
     pub keys: Option<KeyRequest>,
     /// Move to the display under the pointer now (`OverlayHandle::refollow_pointer`).
     pub refollow: bool,
+    /// Draw a frame without running the view (`OverlayHandle::redraw`).
+    pub redraw: bool,
     /// The latest show or hide wins.
     pub visibility: Option<Visibility>,
     pub edge: Option<super::ScreenEdge>,
@@ -299,7 +301,7 @@ impl Requests {
     pub(super) fn has_pending(&self) -> bool {
         self.input.is_some() || self.follow_pointer.is_some() || self.placement.is_some()
             || self.pointer_edge.is_some() || self.display.is_some() || self.keys.is_some()
-            || self.refollow
+            || self.refollow || self.redraw
             || self.visibility.is_some() || self.edge.is_some() || self.margin.is_some()
             || self.align.is_some() || self.size.is_some() || self.fit_size.is_some()
             || self.macos_level.is_some() || self.window_backdrop.is_some()
