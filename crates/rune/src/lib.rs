@@ -456,6 +456,8 @@ pub use platform::web;
 #[cfg(target_os = "windows")]
 pub use platform::win32::raise_threads;
 #[cfg(target_os = "windows")]
+pub use platform::win32::allow_text_input;
+#[cfg(target_os = "windows")]
 pub use platform::win32::modal_turns::{ModalTurns, modal_turns};
 #[cfg(any(feature = "devtools", test))]
 pub use playground::{Play, Playground, Stage, Step, Story};

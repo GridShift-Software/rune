@@ -471,6 +471,16 @@ pub fn is_rune_hwnd(hwnd: HWND) -> bool {
     { let _ = hwnd; false }
 }
 
+/// Gives `hwnd`, a window of the calling thread, text input with input methods for a host that reads
+/// `WM_CHAR` and `WM_IME_*` itself. [`Window::set_ime_allowed`](crate::window::Window::set_ime_allowed)
+/// is for one that wants [`Ime`](crate::event::Ime) events.
+pub fn allow_text_input(hwnd: HWND) {
+    #[cfg(all(target_os = "windows", feature = "windows"))]
+    crate::win32::ime::late::allow_for_host(hwnd);
+    #[cfg(not(all(target_os = "windows", feature = "windows")))]
+    let _ = hwnd;
+}
+
 /// Returns the physical client point of the button message `hwnd` is currently handling.
 pub fn current_hwnd_button_press_point(hwnd: HWND) -> Option<(i32, i32)> {
     #[cfg(all(target_os = "windows", feature = "windows"))]

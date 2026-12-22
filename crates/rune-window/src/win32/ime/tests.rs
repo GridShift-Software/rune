@@ -139,6 +139,37 @@ fn a_window_without_a_frame_gets_text_input_once_it_is_allowed() {
 }
 
 #[test]
+fn a_host_that_reads_text_itself_gets_a_context_without_ime_events() {
+    // SAFETY: standard Win32 metric query.
+    if unsafe { GetSystemMetrics(SM_IMMENABLED) } == 0 {
+        return;
+    }
+    let mut lp = ImeTestLoop::new();
+    let win = lp.create_window_with(
+        WindowAttributes::default()
+            .with_visible(false)
+            .with_decorations(false)
+            .with_class_name("RuneHostTextInput")
+            .with_created_styles(CreatedStyles {
+                tool_window: true,
+                no_activate: true,
+                layered: true,
+                click_through: false,
+            }),
+    );
+    let hwnd = win.hwnd();
+    crate::platform::windows::allow_text_input(hwnd as isize);
+    // SAFETY: reads a live window of this thread and releases the context it took.
+    unsafe {
+        assert_eq!(GetClassLongW(hwnd, GCL_STYLE) & CS_IME, 0);
+        let context = ImmGetContext(hwnd);
+        assert!(!context.is_null());
+        ignore(ImmReleaseContext(hwnd, context));
+    }
+    crate::platform::windows::allow_text_input(0);
+}
+
+#[test]
 fn a_window_with_a_frame_takes_text_whatever_registered_its_class() {
     // SAFETY: standard Win32 metric query.
     if unsafe { GetSystemMetrics(SM_IMMENABLED) } == 0 {

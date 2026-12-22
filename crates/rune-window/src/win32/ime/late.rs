@@ -48,6 +48,15 @@ pub(crate) unsafe fn give(hwnd: HWND) {
     }
 }
 
+/// Text input on `hwnd`, a window of this thread, for a host that reads it there itself: with no
+/// [`Ime`](crate::event::Ime) events (`platform::windows::allow_text_input`).
+pub(crate) fn allow_for_host(hwnd: isize) {
+    if super::super::hooks::is_rune_hwnd(hwnd) {
+        // SAFETY: a live window of this thread.
+        unsafe { super::ImeContext::set_ime_allowed(hwnd as HWND, true) };
+    }
+}
+
 /// Takes the input context off `hwnd` if it is of the same class as `like`.
 unsafe extern "system" fn leave_without_context(hwnd: HWND, like: LPARAM) -> BOOL {
     let like = ptr::with_exposed_provenance_mut(like as usize);

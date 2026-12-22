@@ -367,6 +367,15 @@ pub fn raise_threads(named: impl Fn(&str) -> bool, floor: i32) -> usize {
     raised
 }
 
+/// Gives an overlay's or a window's native window text input with input methods, for an app that
+/// reads `WM_CHAR` and `WM_IME_*` itself (`OverlayOptions::win32_message`). Rune's own text fields ask
+/// for it when they get the focus. A window without a frame is born without: Windows then loads no
+/// input method and makes no hidden input window for the thread. Call it when a field of the app's own
+/// first takes the keyboard. `window` is its `HWND`, on the thread that runs Rune's event loop.
+pub fn allow_text_input(window: isize) {
+    winit::platform::windows::allow_text_input(window);
+}
+
 fn unidle_d3d_threads() -> usize {
     raise_threads(
         |name| name.starts_with("D3D Background Thread"),
