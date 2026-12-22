@@ -409,16 +409,21 @@ impl ScenePaint<'_> {
 
     /// Starts a group as [`Self::open`] does, whole but for a round hole. `hole` is its middle
     /// `[x, y]`, the radius up to which nothing of the group shows and the one from which all of it
-    /// does, with an even ramp between them, as [`El::cutout_circle`](crate::El::cutout_circle) cuts it.
+    /// does, with an even ramp between them, as [`El::cutout_circle`](crate::El::cutout_circle) cuts
+    /// it: a negative radius counts as none, and the second is no smaller than the first. The ramp
+    /// is at least a pixel wide, so two equal radii cut an antialiased edge.
     pub fn open_around(&mut self, bounds: [f32; 4], hole: [f32; 4], clip: SceneClip) {
         self.open(bounds, 1.0, clip);
         if let Some(group) = self.out.last_mut() {
-            group.radii = hole;
+            let [x, y, inner, outer] = hole;
+            let inner = inner.max(0.0);
+            group.radii = [x, y, inner, outer.max(inner)];
         }
     }
 
-    /// Ends the group the last [`Self::open`] or [`Self::open_around`] started. One that turned out
-    /// to hold a single paint becomes that paint, faded and cut as the group was, and costs no pass.
+    /// Ends the group the last [`Self::open`] or [`Self::open_around`] started. One without a hole
+    /// that turned out to hold a single paint becomes that paint, faded and cut as the group was, and
+    /// costs no pass. Around a hole, only an image or a box without oval corners costs none.
     pub fn close(&mut self) {
         let mut inner = 0;
         let start = self.out.iter().rposition(|inst| {
@@ -512,6 +517,7 @@ pub(crate) struct SceneFrame {
     /// The app's answer: it stays, and there is nothing in `out` to paint.
     pub(crate) kept: bool,
     /// Whether the app asked for another frame.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     pub(crate) again: bool,
 }
 

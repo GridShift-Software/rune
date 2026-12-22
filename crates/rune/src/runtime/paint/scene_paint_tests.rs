@@ -540,6 +540,17 @@ fn clips_and_groups_match_their_elements() {
             holed([270.0, 30.0, 75.0, 90.0], 0.0, [270.0 + d[0], 135.0 + d[1]], vec![photo]),
         ]
     });
+    // An element keeps the inner radius from going below nothing, and the outer one from going below
+    // the inner.
+    compare("around round holes of odd radii", &mut wrong, |d, _| {
+        let holes = [[-0.468_75, 0.468_75], [15.0, 7.5], [7.5, -7.5], [-7.5, -3.75]];
+        let around = holes.iter().zip([30.0, 120.0, 210.0, 300.0]).map(|(&[inner, outer], x)| {
+            let ground = Piece::Rect { rect: [x, 30.0, 75.0, 75.0], radius: 0.0, fill: BLUE };
+            let hole = [x + 30.468_75 + d[0], 75.468_75 + d[1], inner, outer];
+            Piece::Holed { rect: [x, 30.0, 75.0, 75.0], radius: 0.0, hole, inside: vec![ground] }
+        });
+        around.collect()
+    });
     compare("a round hole in a round clip", &mut wrong, |d, s| {
         let view = holed([45.0, 30.0, 285.0, 165.0], 15.0, [330.0 + d[0], 195.0 + d[1]], inside(d, s, &cover));
         vec![Piece::Clip { rect: panel, radius: 18.75, inside: vec![view] }]
