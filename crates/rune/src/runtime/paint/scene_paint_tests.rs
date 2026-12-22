@@ -36,6 +36,7 @@ enum Piece {
     Clip { rect: [f32; 4], radius: f32, inside: Vec<Piece> },
     Soft { rect: [f32; 4], fade: [f32; 4], inside: Vec<Piece> },
     Group { rect: [f32; 4], alpha: f32, inside: Vec<Piece> },
+    Holed { rect: [f32; 4], radius: f32, hole: [f32; 4], inside: Vec<Piece> },
 }
 
 struct Page {
@@ -108,6 +109,11 @@ fn element(piece: &Piece, page: &Page, from: [f32; 2]) -> El {
         }
         Piece::Group { rect, alpha, inside } => {
             place(el(), *rect).pixel_snap(true).layer_opacity(*alpha).children(inside.iter().map(|piece| element(piece, page, [rect[0], rect[1]])))
+        }
+        Piece::Holed { rect, radius, hole: [x, y, inner, outer], inside } => {
+            let view = place(el(), *rect).pixel_snap(on_whole_pixels(*rect)).clip_rounded(radius / s);
+            let holed = view.cutout_circle([(x - rect[0]) / s, (y - rect[1]) / s], inner / s, outer / s);
+            holed.children(inside.iter().map(|piece| element(piece, page, [rect[0], rect[1]])))
         }
     }
 }
@@ -189,6 +195,17 @@ fn paint(piece: &Piece, page: &Page, scene: &mut ScenePaint<'_>, clip: SceneClip
             scene.open(*rect, *alpha, clip);
             inside.iter().for_each(|piece| paint(piece, page, scene, SceneClip::NONE));
             scene.close();
+        }
+        Piece::Holed { rect, radius, hole, inside } => {
+            let (around, view) = match SceneClip::new(edges(*rect)).round([*radius; 4]).within(clip) {
+                Ok(view) => (None, view),
+                Err([around, view]) => (Some(around), view),
+            };
+            if let Some(around) = around { scene.open(*rect, 1.0, around); }
+            scene.open_around(*rect, *hole, view);
+            inside.iter().for_each(|piece| paint(piece, page, scene, SceneClip::NONE));
+            scene.close();
+            if around.is_some() { scene.close(); }
         }
     }
 }
@@ -508,6 +525,24 @@ fn clips_and_groups_match_their_elements() {
         let alone = vec![Piece::Rect { rect: at(d, [270.0, 30.0, 45.0, 45.0]), radius: 0.0, fill: INK.alpha(0.7) }];
         let rows = [group(0.999_999, row(30.0)), group(0.4, row(90.0)), group(0.999_999, row(180.0)), group(0.999_999, alone)];
         vec![Piece::Soft { rect: panel, fade: [0.0, 45.0, 0.0, 60.0], inside: rows.to_vec() }]
+    });
+    let holed = |rect: [f32; 4], radius: f32, middle: [f32; 2], inside: Vec<Piece>| {
+        Piece::Holed { rect, radius, hole: [middle[0], middle[1], 89.531_25, 90.468_75], inside }
+    };
+    compare("around a round hole", &mut wrong, |d, s| {
+        let ground = Piece::Rect { rect: at(d, [180.0, 15.0, 90.0, 105.0]), radius: 7.5, fill: BLUE.alpha(0.7) };
+        let photo = Piece::Image { rect: at(d, [270.0, 30.0, 90.0, 90.0]), radius: 0.0, pixels: cover.clone() };
+        vec![
+            // The circle's middle on a corner of what is seen, as where a panel meets the screen's edge.
+            holed([30.0, 30.0, 135.0, 195.0], 0.0, [30.0 + d[0], 225.0 + d[1]], inside(d, s, &cover)),
+            // One paint alone, which the painter cuts without a pass of its own.
+            holed([180.0, 30.0, 75.0, 90.0], 0.0, [270.0 + d[0], 30.0 + d[1]], vec![ground]),
+            holed([270.0, 30.0, 75.0, 90.0], 0.0, [270.0 + d[0], 135.0 + d[1]], vec![photo]),
+        ]
+    });
+    compare("a round hole in a round clip", &mut wrong, |d, s| {
+        let view = holed([45.0, 30.0, 285.0, 165.0], 15.0, [330.0 + d[0], 195.0 + d[1]], inside(d, s, &cover));
+        vec![Piece::Clip { rect: panel, radius: 18.75, inside: vec![view] }]
     });
     // One clip holds two corners of 15 pixels beside two square ones, but not two of 18.75.
     for radius in [15.0, 18.75] {

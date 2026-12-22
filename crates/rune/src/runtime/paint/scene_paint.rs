@@ -397,8 +397,18 @@ impl ScenePaint<'_> {
         self.out.push(group);
     }
 
-    /// Ends the group the last [`Self::open`] started. One that turned out to hold a single paint
-    /// becomes that paint, faded and cut as the group was, and costs no pass.
+    /// Starts a group as [`Self::open`] does, whole but for a round hole. `hole` is its middle
+    /// `[x, y]`, the radius up to which nothing of the group shows and the one from which all of it
+    /// does, with an even ramp between them, as [`El::cutout_circle`](crate::El::cutout_circle) cuts it.
+    pub fn open_around(&mut self, bounds: [f32; 4], hole: [f32; 4], clip: SceneClip) {
+        self.open(bounds, 1.0, clip);
+        if let Some(group) = self.out.last_mut() {
+            group.radii = hole;
+        }
+    }
+
+    /// Ends the group the last [`Self::open`] or [`Self::open_around`] started. One that turned out
+    /// to hold a single paint becomes that paint, faded and cut as the group was, and costs no pass.
     pub fn close(&mut self) {
         let mut inner = 0;
         let start = self.out.iter().rposition(|inst| {
