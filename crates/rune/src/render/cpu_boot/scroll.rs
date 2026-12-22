@@ -395,6 +395,24 @@ fn mostly_fading(old: &[Instance], new: &[Instance]) -> bool {
     inside * 2 > new.len()
 }
 
+/// Whether most of what isn't text moved by a part of a pixel or took another colour, paint for
+/// paint: no tile it touches holds what was drawn before, wherever that went. The text can't say
+/// so itself. A letter's mask is cut for the nearest quarter of a pixel, so on a page that glides
+/// some letters always seem to have moved by whole pixels, and [`vote_axis`] would sort and
+/// compare the page up to three times before the tiles say no.
+fn mostly_gliding(old: &[Instance], new: &[Instance]) -> bool {
+    if old.len() != new.len() { return false; }
+    let (mut all, mut lost) = (0usize, 0usize);
+    for (b, a) in old.iter().zip(new) {
+        if matches!(a.kind(), None | Some(Kind::Glyph | Kind::Layer | Kind::LayerEnd)) { continue; }
+        all += 1;
+        let (dx, dy) = (a.rect[0] - b.rect[0], a.rect[1] - b.rect[1]);
+        let same = a.kind() == b.kind() && a.rect[2..] == b.rect[2..];
+        lost += usize::from(same && (dx.fract() != 0.0 || dy.fract() != 0.0 || a.fill != b.fill));
+    }
+    lost >= 8 && lost * 2 > all
+}
+
 fn vote_axis(old: &[Instance], scene: &Scene<'_>, scratch: &mut ScrollScratch, axis: Axis) -> Option<(i32, i32, [u32; 4])> {
     let voter = |i: &Instance| matches!(i.kind(), Some(Kind::Glyph | Kind::Rect));
     scratch.by_key.clear();
@@ -454,7 +472,7 @@ pub(super) fn plan<'a>(
     scratch.used_since_trim = true;
     if prev.bins.cols != bins.cols || prev.bins.rows != bins.rows { return None; }
     let old = &prev.instances;
-    if mostly_fading(old, scene.instances) { return None; }
+    if mostly_fading(old, scene.instances) || mostly_gliding(old, scene.instances) { return None; }
     let (dx, dy, rect) = vote_axis(old, scene, scratch, Axis::Vertical)
         .or_else(|| vote_axis(old, scene, scratch, Axis::Horizontal))
         .or_else(|| vote_axis(old, scene, scratch, Axis::Both))?;

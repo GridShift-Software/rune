@@ -1,6 +1,6 @@
 use bytemuck::Zeroable;
 
-use super::{Prev, ScrollBlit, ScrollScratch, UploadPlan, blit_for, key, movable, moved_by, plan};
+use super::{Prev, ScrollBlit, ScrollScratch, UploadPlan, blit_for, key, mostly_gliding, movable, moved_by, plan};
 use crate::pixels::ImageAtlas;
 use crate::render::cpu_boot::{CpuPainter, Scene, Target, bin::Bins, image_stamps::ImageStamps, paint, raster::Spawn};
 use crate::render::{
@@ -211,6 +211,28 @@ fn box_inst(rect: [f32; 4], fill: [f32; 4], clip: [f32; 4]) -> Instance {
         clip,
         ..Instance::zeroed()
     }
+}
+
+#[test]
+fn a_page_that_glides_by_parts_of_a_pixel_is_not_searched() {
+    let clip = [0.0, 0.0, 600.0, 210.0];
+    // Rows of boxes with letters between them, which land on whole pixels in one mask or another.
+    let page = |dx: f32, fade: f32, count: usize| -> Vec<Instance> {
+        (0..count).flat_map(|k| {
+            let (x, y) = (10.0 + (k % 20) as f32 * 11.0 + dx, 20.0 + (k / 20) as f32 * 11.0);
+            let letter = Instance { rect: [x.floor(), y, 6.0, 8.0], uv: [(x.fract() * 4.0).round(), 0.0, 6.0, 8.0], ..at(KIND_GLYPH) };
+            [box_inst([x, y, 9.0, 9.0], [fade; 4], clip), letter]
+        }).collect()
+    };
+    let still = page(0.0, 1.0, 40);
+    assert!(mostly_gliding(&still, &page(1.25, 1.0, 40)), "by a part of a pixel");
+    assert!(mostly_gliding(&still, &page(3.0, 0.9, 40)), "by whole pixels, but in another colour");
+    assert!(!mostly_gliding(&still, &page(3.0, 1.0, 40)), "by whole pixels");
+    assert!(!mostly_gliding(&still, &page(1.25, 1.0, 60)), "a list that grew");
+    // A list scrolls by whole pixels while a few bars beside it glide.
+    let mut both = page(3.0, 1.0, 40);
+    both[..18].iter_mut().filter(|i| i.kind() == Some(Kind::Rect)).for_each(|i| i.rect[0] += 0.4);
+    assert!(!mostly_gliding(&still, &both));
 }
 
 fn blur_inst(rect: [f32; 4], sigma: f32, alpha: f32) -> Instance {
