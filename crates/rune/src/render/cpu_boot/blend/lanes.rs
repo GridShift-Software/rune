@@ -188,6 +188,18 @@ pub(super) mod scalar {
     }
 
     #[inline]
+    pub(in super::super) fn fade_rgba8_row(dst: &mut [u8], src: &[u8], alpha: f32, row_alpha: f32) {
+        for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+            if s[3] == 0 {
+                continue;
+            }
+            let a = s[3] as f32 / 255.0;
+            let c = [s[0] as f32 / 255.0 * a, s[1] as f32 / 255.0 * a, s[2] as f32 / 255.0 * a, a];
+            over_rgba_px(d, c.map(|v| v * alpha * row_alpha));
+        }
+    }
+
+    #[inline]
     pub(in super::super) fn composite_row_by(row: &mut [u8], src: &[[f32; 4]], opacity: f32) {
         for (p, s) in row.as_chunks_mut::<4>().0.iter_mut().zip(src) {
             over_rgba_px(p, [s[0] * opacity, s[1] * opacity, s[2] * opacity, s[3] * opacity]);
@@ -402,6 +414,36 @@ pub(super) fn over_bgra8_row_by(dst: &mut [u8], src: &[u8], opacity: f32) {
     let done = 0usize;
     if done < n {
         scalar::over_bgra8_row_by(&mut dst[done * 4..n * 4], &src[done * 4..n * 4], opacity);
+    }
+}
+
+/// Blends tightly packed straight-alpha RGBA8 texels `src` scaled by `alpha`, then by `row_alpha`,
+/// over BGRA8 `dst`.
+#[inline]
+pub(super) fn fade_rgba8_row(dst: &mut [u8], src: &[u8], alpha: f32, row_alpha: f32) {
+    let n = (dst.len() / 4).min(src.len() / 4);
+    #[cfg(target_arch = "x86_64")]
+    let done = {
+        let mut done = 0usize;
+        if n >= 8 && has_avx2() {
+            let octets = n / 8;
+            // SAFETY: AVX2 is verified by `has_avx2()` and `octets * 32` is in bounds for both slices.
+            #[allow(unsafe_code)]
+            unsafe { super::x86::fade_rgba8_row_avx2(&mut dst[..octets * 32], &src[..octets * 32], alpha, row_alpha); }
+            done = octets * 8;
+        }
+        let quads = (n - done) / 4;
+        if quads > 0 {
+            let (a, b) = (done * 4, (done + quads * 4) * 4);
+            super::x86::fade_rgba8_row_sse2(&mut dst[a..b], &src[a..b], alpha, row_alpha);
+            done += quads * 4;
+        }
+        done
+    };
+    #[cfg(not(target_arch = "x86_64"))]
+    let done = 0usize;
+    if done < n {
+        scalar::fade_rgba8_row(&mut dst[done * 4..n * 4], &src[done * 4..n * 4], alpha, row_alpha);
     }
 }
 

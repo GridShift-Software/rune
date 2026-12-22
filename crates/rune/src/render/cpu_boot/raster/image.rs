@@ -1,6 +1,6 @@
 //! `KIND_IMAGE` tile rasterization: hoisted instance invariants, verified-opaque 1:1 sRGB
-//! `RGBA -> BGRA` span swizzling, and exact scalar fallback for edges, filters, tints, wraps,
-//! Display P3, and scratch layers.
+//! `RGBA -> BGRA` span swizzling, whole rows of faded 1:1 spans, and exact scalar fallback for
+//! edges, filters, tints, wraps, Display P3, and scratch layers.
 
 use super::Painter;
 use super::segments::{Segment, centres, row_segments};
@@ -40,6 +40,7 @@ impl Painter<'_, '_> {
         if self.depth == 0
             && let Some(d1) = prep.direct_1to1()
         {
+            let opacity = prep.opacity();
             for (y, seg) in row_segments(&segs, r[1]..r[3]) {
                 let py = y as f32 + 0.5;
                 let row_alpha = seg.row_alpha(clip, py);
@@ -48,7 +49,7 @@ impl Painter<'_, '_> {
                 }
                 let whole = seg.whole;
                 let (inside, touched) = row_cover(interior.as_ref(), &outline, seg, py, r);
-                let (ia, ib) = if row_alpha == 1.0 { inside } else { (r[2], r[2]) };
+                let (ia, ib) = if row_alpha == 1.0 || prep.is_straight() { inside } else { (r[2], r[2]) };
                 let mut edge_row: Option<Option<ImageRow<'_>>> = None;
                 for (va, vb) in seg.vis.iter() {
                     let (va, vb) = (va.max(touched.0), vb.min(touched.1));
@@ -67,7 +68,10 @@ impl Painter<'_, '_> {
                         let dst_bytes = self.surface.row(mid_a, y, mid_b - mid_a);
                         let src_px = src_bytes.as_chunks::<4>().0;
                         let dst_px = dst_bytes.as_chunks_mut::<4>().0;
-                        if is_span_opaque(src_px) {
+                        if opacity != 1.0 || row_alpha != 1.0 {
+                            blend::fade_rgba8_row(dst_bytes, src_bytes, opacity, row_alpha);
+                            self.stats.shaded_px += u64::from(mid_b - mid_a);
+                        } else if is_span_opaque(src_px) {
                             swizzle_opaque_rgba_to_bgra(dst_px, src_px);
                             self.stats.span_px += u64::from(mid_b - mid_a);
                         } else {

@@ -21,7 +21,8 @@ const FRACTIONAL_INSET: f32 = 0.500_5;
 /// boundaries never misclassify an AA edge pixel as interior.
 const ROUNDED_SOLID_PAD: f32 = 0.01;
 
-/// Exact 1:1 unwrapped, untinted, sRGB, full-opacity interior span blit coordinates.
+/// Exact 1:1 unwrapped, untinted, sRGB interior span blit coordinates: at full opacity, or at any
+/// for a page of straight alpha.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::render::cpu_boot) struct Direct1to1 {
     /// Integer destination rect origin `[rect[0] as i64, rect[1] as i64]`.
@@ -157,7 +158,7 @@ impl<'p> PreparedImage<'p> {
             && !tinted
             && !invert
             && gamut == 0
-            && i.fill[3] == 1.0
+            && (i.fill[3] == 1.0 || (!premultiplied && i.fill[3].is_finite()))
             && unit_aligned
             && i.uv[2] == i.rect[2]
             && i.uv[3] == i.rect[3]
@@ -212,6 +213,18 @@ impl<'p> PreparedImage<'p> {
     #[inline]
     pub(in crate::render::cpu_boot) fn direct_1to1(&self) -> Option<Direct1to1> {
         self.direct_1to1
+    }
+
+    /// The opacity the image is drawn with.
+    #[inline]
+    pub(in crate::render::cpu_boot) fn opacity(&self) -> f32 {
+        self.fill[3]
+    }
+
+    /// Whether the page's colours are stored as they are, not times their alpha.
+    #[inline]
+    pub(in crate::render::cpu_boot) fn is_straight(&self) -> bool {
+        !self.premultiplied
     }
 
     #[inline]

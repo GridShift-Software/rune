@@ -244,6 +244,38 @@ fn mixed_alpha_and_translucent_1to1_straight_and_premul_match_oracle() {
     );
 }
 
+/// A faded picture at its own size, and one under a clip that fades by the row, go a row at a time.
+#[test]
+fn faded_1to1_pictures_match_oracle() {
+    let (w, h) = (192u32, 96u32);
+    let mut images = ImageAtlas::default();
+    let p_opaque = place_pixels(&mut images, 48, 48, make_rgba_pattern(48, 48, |_, _| 255));
+    let p_mix = place_pixels(&mut images, 48, 48, make_rgba_pattern(48, 48, |x, y| ((x * 11 + y * 7) % 256) as u8));
+    let page = Image::untracked(
+        images.pages[p_opaque.page].width,
+        std::borrow::Cow::Borrowed(images.pages[p_opaque.page].data()),
+    );
+    let clip = [0.0, 10.0, 192.0, 80.0];
+    for alpha in [0.03f32, 0.35, 0.999, 1.0] {
+        for flags in [0, sc::IMAGE_FLAG_PREMULTIPLIED] {
+            let mut plain = image_inst([5.0, 7.0, 48.0, 48.0], p_opaque, flags, 1);
+            let mut round = image_inst([60.0, 20.0, 48.0, 48.0], p_mix, flags, 1);
+            round.radii = [10.0, 4.0, 24.0, 0.0];
+            let mut under_fade = image_inst([120.0, 4.0, 48.0, 48.0], p_opaque, flags, 1);
+            under_fade.radii = [8.0; 4];
+            for i in [&mut plain, &mut round, &mut under_fade] { i.fill[3] = alpha; }
+            for i in [&mut round, &mut under_fade] {
+                i.clip = clip;
+                i.fade = pack_fade([0.0, 20.0, 0.0, 20.0], clip, clip);
+            }
+            let direct = PreparedImage::new(&plain, &page).expect("valid image").direct_1to1().is_some();
+            assert_eq!(direct, alpha == 1.0 || flags == 0, "alpha {alpha} flags {flags}");
+            let label = format!("faded 1:1 alpha {alpha} flags {flags}");
+            assert_matches_oracle(&label, &[plain, round, under_fade], &images, (w, h), [0.2, 0.3, 0.5, 0.8]);
+        }
+    }
+}
+
 #[test]
 fn tinted_images_straight_and_premul_match_oracle() {
     let (w, h) = (128u32, 64u32);

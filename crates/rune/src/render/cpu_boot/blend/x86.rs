@@ -159,6 +159,28 @@ pub(super) fn over_bgra8_row_by_sse2(dst: &mut [u8], src: &[u8], opacity: f32) {
     }
 }
 
+/// Premultiplies straight-alpha RGBA texels, then fades them twice, in the order the sampler and
+/// the compositor take one pixel, for the same bits.
+pub(super) fn fade_rgba8_row_sse2(dst: &mut [u8], src: &[u8], alpha: f32, row_alpha: f32) {
+    // SAFETY: SSE2 is baseline on x86_64; every `d` and `s` is a 16-byte array.
+    unsafe {
+        let (alpha, row) = (_mm_set1_ps(alpha), _mm_set1_ps(row_alpha));
+        let (byte, hi) = (_mm_set1_epi32(0xff), _mm_set1_ps(255.0));
+        for (d, s) in dst.as_chunks_mut::<16>().0.iter_mut().zip(src.as_chunks::<16>().0) {
+            if (s[3] | s[7] | s[11] | s[15]) == 0 { continue; }
+            let sv = _mm_loadu_si128(s.as_ptr().cast::<__m128i>());
+            let a = _mm_div_ps(_mm_cvtepi32_ps(_mm_srli_epi32::<24>(sv)), hi);
+            let r = _mm_div_ps(_mm_cvtepi32_ps(_mm_and_si128(sv, byte)), hi);
+            let g = _mm_div_ps(_mm_cvtepi32_ps(_mm_and_si128(_mm_srli_epi32::<8>(sv), byte)), hi);
+            let b = _mm_div_ps(_mm_cvtepi32_ps(_mm_and_si128(_mm_srli_epi32::<16>(sv), byte)), hi);
+            let r = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(r, a), alpha), row);
+            let g = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(g, a), alpha), row);
+            let b = _mm_mul_ps(_mm_mul_ps(_mm_mul_ps(b, a), alpha), row);
+            blend_quad_sse2(d, r, g, b, _mm_mul_ps(_mm_mul_ps(a, alpha), row));
+        }
+    }
+}
+
 pub(super) fn composite_row_by_sse2(row: &mut [u8], src: &[[f32; 4]], opacity: f32) {
     // SAFETY: SSE2 is baseline on x86_64; each `p` is 16 bytes and each `s` has four `[f32; 4]` texels.
     unsafe {
@@ -314,6 +336,29 @@ pub(super) unsafe fn over_bgra8_row_by_avx2(dst: &mut [u8], src: &[u8], opacity:
             let r = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32::<16>(sv), byte)), k);
             let a = _mm256_mul_ps(_mm256_cvtepi32_ps(_mm256_srli_epi32::<24>(sv)), k);
             blend_octet_avx2(d, r, g, b, a);
+        }
+    }
+}
+
+/// [`fade_rgba8_row_sse2`], eight pixels at a time.
+#[target_feature(enable = "avx2")]
+pub(super) unsafe fn fade_rgba8_row_avx2(dst: &mut [u8], src: &[u8], alpha: f32, row_alpha: f32) {
+    // SAFETY: Caller verified AVX2 support; every `d` and `s` is a 32-byte array.
+    unsafe {
+        let (alpha, row) = (_mm256_set1_ps(alpha), _mm256_set1_ps(row_alpha));
+        let (byte, hi) = (_mm256_set1_epi32(0xff), _mm256_set1_ps(255.0));
+        let clear = _mm256_set1_epi32(0xff00_0000u32 as i32);
+        for (d, s) in dst.as_chunks_mut::<32>().0.iter_mut().zip(src.as_chunks::<32>().0) {
+            let sv = _mm256_loadu_si256(s.as_ptr().cast::<__m256i>());
+            if _mm256_testz_si256(sv, clear) != 0 { continue; }
+            let a = _mm256_div_ps(_mm256_cvtepi32_ps(_mm256_srli_epi32::<24>(sv)), hi);
+            let r = _mm256_div_ps(_mm256_cvtepi32_ps(_mm256_and_si256(sv, byte)), hi);
+            let g = _mm256_div_ps(_mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32::<8>(sv), byte)), hi);
+            let b = _mm256_div_ps(_mm256_cvtepi32_ps(_mm256_and_si256(_mm256_srli_epi32::<16>(sv), byte)), hi);
+            let r = _mm256_mul_ps(_mm256_mul_ps(_mm256_mul_ps(r, a), alpha), row);
+            let g = _mm256_mul_ps(_mm256_mul_ps(_mm256_mul_ps(g, a), alpha), row);
+            let b = _mm256_mul_ps(_mm256_mul_ps(_mm256_mul_ps(b, a), alpha), row);
+            blend_octet_avx2(d, r, g, b, _mm256_mul_ps(_mm256_mul_ps(a, alpha), row));
         }
     }
 }

@@ -235,6 +235,13 @@ pub(super) fn over_bgra8_row_by(dst: &mut [u8], src: &[u8], opacity: f32) {
     lanes::over_bgra8_row_by(dst, src, opacity);
 }
 
+/// Blends a tightly packed row of straight-alpha sRGB `Rgba8` texels over destination row `dst`,
+/// premultiplied and scaled by `alpha`, then by `row_alpha`: `over_rgba` of each, byte for byte.
+#[inline]
+pub(super) fn fade_rgba8_row(dst: &mut [u8], src: &[u8], alpha: f32, row_alpha: f32) {
+    lanes::fade_rgba8_row(dst, src, alpha, row_alpha);
+}
+
 /// Writes pixel `px` over every pixel of `row`, as words when the row is word aligned.
 #[inline]
 pub(super) fn fill_row(row: &mut [u8], px: [u8; 4]) {

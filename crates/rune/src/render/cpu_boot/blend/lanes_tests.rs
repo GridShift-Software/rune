@@ -97,6 +97,52 @@ fn over_row_matches_scalar_oracle_across_alphas_widths_and_alignments() {
     }
 }
 
+/// The rows of a faded picture against the pixel the sampler and the compositor make of each texel.
+#[test]
+fn faded_picture_rows_match_one_pixel_at_a_time() {
+    let fades: &[f32] = &[0.0, 1.0 / 255.0, 0.2, 0.5, 0.65, 0.999, 1.0];
+    for w in [0usize, 1, 3, 4, 5, 7, 8, 9, 12, 15, 16, 17, 31, 64] {
+        for kind in 0..4 {
+            let mut src = pattern_bytes(w * 4, 0x707 + (w * 4 + kind) as u32);
+            for (px, s) in src.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                s[3] = match kind {
+                    0 => 255,
+                    1 => 0,
+                    2 => [0, 1, 127, 128, 254, 255][px % 6],
+                    _ => s[3],
+                };
+            }
+            for &alpha in fades {
+                for &row_alpha in fades {
+                    for align in 0..4 {
+                        let range = align..align + w * 4;
+                        let fresh = || pattern_bytes(align + w * 4 + 3, 0x808 + w as u32);
+                        let mut want = fresh();
+                        for (d, s) in want[range.clone()].as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
+                            let a = s[3] as f32 / 255.0;
+                            let c = [s[0] as f32 / 255.0 * a, s[1] as f32 / 255.0 * a, s[2] as f32 / 255.0 * a, a];
+                            super::over_rgba(d, c.map(|v| v * alpha).map(|v| v * row_alpha));
+                        }
+                        let label = format!("w={w} kind={kind} alpha={alpha} row={row_alpha} align={align}");
+                        let mut got = fresh();
+                        lanes::fade_rgba8_row(&mut got[range.clone()], &src, alpha, row_alpha);
+                        assert_eq!(got, want, "{label}");
+                        let mut got = fresh();
+                        scalar::fade_rgba8_row(&mut got[range.clone()], &src, alpha, row_alpha);
+                        assert_eq!(got, want, "scalar {label}");
+                        #[cfg(target_arch = "x86_64")]
+                        if w % 4 == 0 {
+                            let mut got = fresh();
+                            super::x86::fade_rgba8_row_sse2(&mut got[range.clone()], &src, alpha, row_alpha);
+                            assert_eq!(got, want, "sse2 {label}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn over_bgra8_row_and_by_match_scalar_oracle_including_sparse_and_opaque() {
     let widths: &[usize] = &[0, 1, 2, 3, 4, 5, 7, 8, 9, 15, 16, 17, 33];
