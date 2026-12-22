@@ -56,9 +56,11 @@ impl Windows {
                 this.dev_state = Some(bridge);
             }
             this.on_display_close.extend(on_display_close);
-            this.display_watch.add_hooks(on_displays, event_loop, Some(&displays), &this.proxy);
             this.session_lock.resumed(event_loop, &this.proxy);
             this.connect_overlays(overlays, event_loop);
+            // After the overlays' first frame, which waits for nothing here: the watch compares
+            // what it first reads with `displays`, so a change in between is still reported.
+            this.display_watch.add_hooks(on_displays, event_loop, Some(&displays), &this.proxy);
             // A launch with no window makes its menu bar now; a window's first frame made it.
             #[cfg(target_os = "macos")]
             crate::native_menu::hooks::bar_ready();
