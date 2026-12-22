@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use super::Painter;
-use super::segments::{centres, row_segments};
+use super::segments::{centres, floor_i32, row_segments};
 use super::super::blend;
 use super::super::shade::Clip;
 use crate::render::Instance;
@@ -123,7 +123,7 @@ impl Painter<'_, '_> {
         let lcd = i.radii[0] > shader_consts::FLAG_ON_THRESHOLD && !filtered;
         // Subpixel text blends by channel over the window; inside layers it draws grayscale.
         let by_channel = lcd && self.scene.lcd && self.depth == 0;
-        let (sin, cos) = turn.sin_cos();
+        let (sin, cos) = if rotated { turn.sin_cos() } else { (0.0, 1.0) };
         let centre = [i.rect[0] + i.rect[2] * 0.5, i.rect[1] + i.rect[3] * 0.5];
         let span = if i.uv[2] > 0.0 { [i.uv[2], i.uv[3]] } else { [i.rect[2], i.rect[3]] };
         let table = self.pow.index(e);
@@ -138,12 +138,12 @@ impl Painter<'_, '_> {
             if row_alpha <= 0.0 { continue; }
             let (whole, vis) = (seg.whole, &seg.vis);
             let fill_row = if row_alpha == 1.0 { i.fill } else { i.fill.map(|v| v * row_alpha) };
-            let ty = i.uv[1] as i32 + (py - i.rect[1]).floor() as i32;
+            let ty = i.uv[1] as i32 + floor_i32(py - i.rect[1]);
             if !lcd && !filtered {
                 // A mask at rest: one texel a pixel, a row of them per row.
                 if ty < 0 || ty >= rows { continue; }
                 let row = &mask[(ty * side) as usize..((ty + 1) * side) as usize];
-                let t0 = i.uv[0] as i32 + (r[0] as f32 + 0.5 - i.rect[0]).floor() as i32 - r[0] as i32;
+                let t0 = i.uv[0] as i32 + floor_i32(r[0] as f32 + 0.5 - i.rect[0]) - r[0] as i32;
                 let (wa, wb) = centres(whole, r[0], r[2]);
                 for (va, vb) in vis.iter() {
                     let valid_a = (0i64 - i64::from(t0)).clamp(i64::from(va), i64::from(vb)) as u32;

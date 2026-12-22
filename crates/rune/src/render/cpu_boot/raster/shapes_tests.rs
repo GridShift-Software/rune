@@ -270,6 +270,22 @@ fn dense_occluders_and_translucent_layer_match_reference() {
 }
 
 #[test]
+fn columns_round_as_the_library_does() {
+    let starts = (-4000..4000).flat_map(|n| [0.0, 1e-12, -1e-12, 0.3].map(|by| f64::from(n) / 16.0 + by));
+    for lo in starts.chain([1e300, -1e300, f64::INFINITY, f64::NEG_INFINITY]) {
+        for hi in [lo - 0.1, lo, lo + 0.5, lo + 3.7, lo + 200.0] {
+            let old = if lo > hi {
+                (90, 90)
+            } else {
+                let a = (lo - 0.5).ceil().clamp(3.0, 90.0) as u32;
+                (a, ((hi - 0.5).floor() + 1.0).clamp(f64::from(a), 90.0) as u32)
+            };
+            assert_eq!(super::f64_centres(lo, hi, 3, 90), old, "{lo} to {hi}");
+        }
+    }
+}
+
+#[test]
 fn non_finite_inputs_fall_back_without_panic() {
     let size = (64, 32);
     let clear = [0.0, 0.0, 0.0, 1.0];

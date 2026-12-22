@@ -151,9 +151,22 @@ impl<'a> Iterator for SegmentRows<'a> {
 
 impl std::iter::FusedIterator for SegmentRows<'_> {}
 
+/// `v.floor() as i32` and `v.ceil() as i32`. Without SSE4.1 those round in a library call, and
+/// every instance takes ten or more of them in every tile it reaches.
+#[inline(always)]
+pub(super) fn floor_i32(v: f32) -> i32 {
+    let t = v as i32;
+    t.saturating_sub(i32::from(t as f32 > v))
+}
+#[inline(always)]
+pub(super) fn ceil_i32(v: f32) -> i32 {
+    let t = v as i32;
+    t.saturating_add(i32::from((t as f32) < v))
+}
+
 /// The first row (by index) whose centre is at least `v`, and the first past those at most `v`.
-fn row_from(v: f32) -> u32 { (v - 0.5).ceil().max(0.0) as u32 }
-fn row_past(v: f32) -> u32 { ((v - 0.5).floor() + 1.0).max(0.0) as u32 }
+fn row_from(v: f32) -> u32 { ceil_i32(v - 0.5).max(0) as u32 }
+fn row_past(v: f32) -> u32 { floor_i32(v - 0.5).saturating_add(1).max(0) as u32 }
 
 /// Where a `Solid`'s span changes: its top and bottom `inset`, and its corner bands.
 fn solid_breaks(s: &Solid, out: &mut Vec<u32>) {
@@ -178,9 +191,9 @@ fn clip_breaks(c: &Clip, out: &mut Vec<u32>) {
 /// Pixel indices `[ia, ib)` whose centres lie in `[a, b]`, within `x0..x1`.
 pub(super) fn centres(span: (f32, f32), x0: u32, x1: u32) -> (u32, u32) {
     if span.0.is_nan() || span.1.is_nan() || span.0 > span.1 { return (x1, x1); }
-    let a = (span.0 - 0.5).ceil().clamp(x0 as f32, x1 as f32) as u32;
-    let b = ((span.1 - 0.5).floor() + 1.0).clamp(a as f32, x1 as f32) as u32;
-    (a, b)
+    let a = ceil_i32(span.0 - 0.5).clamp(x0 as i32, x1 as i32);
+    let b = floor_i32(span.1 - 0.5).saturating_add(1).clamp(a, x1 as i32);
+    (a as u32, b as u32)
 }
 
 impl Painter<'_, '_> {

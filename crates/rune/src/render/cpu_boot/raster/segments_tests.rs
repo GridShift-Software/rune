@@ -1,4 +1,4 @@
-use super::{Ranges, Segment, row_segments};
+use super::{Ranges, Segment, ceil_i32, centres, floor_i32, row_from, row_past, row_segments};
 use super::super::{f16, f16x4};
 
 fn seg(y1: u32, tag: u32) -> Segment {
@@ -58,6 +58,32 @@ fn row_segments_walks_contiguous_segments_and_handles_edge_cases() {
         (u32::MAX - 2)..u32::MAX,
         &[(u32::MAX - 2, 7), (u32::MAX - 1, 7)],
     );
+}
+
+/// The rounding in place against the library's, for every value a tile's cuts can meet.
+#[test]
+fn rows_and_columns_round_as_the_library_does() {
+    let near = (-40_000..=40_000).map(|n| n as f32 / 16.0);
+    let around = [0.0f32, 0.5, 1.0, 31.5, 4096.0, 8_388_607.5, 8_388_608.0, 16_777_216.0].into_iter().flat_map(|v| {
+        [v, -v, v.next_up(), v.next_down(), (-v).next_up(), (-v).next_down()]
+    });
+    let far = [3.0e9f32, -3.0e9, f32::MAX, f32::MIN, f32::INFINITY, f32::NEG_INFINITY, f32::NAN];
+    for v in near.chain(around).chain(far) {
+        assert_eq!((floor_i32(v), ceil_i32(v)), (v.floor() as i32, v.ceil() as i32), "{v}");
+        let (from, past) = ((v - 0.5).ceil().max(0.0) as u32, ((v - 0.5).floor() + 1.0).max(0.0) as u32);
+        if !v.is_nan() {
+            assert_eq!((row_from(v).min(9_000_000), row_past(v).min(9_000_000)), (from.min(9_000_000), past.min(9_000_000)), "{v}");
+        }
+        for w in [v, v + 0.25, v + 7.3] {
+            let old = if v.is_nan() || w.is_nan() || v > w {
+                (90, 90)
+            } else {
+                let a = (v - 0.5).ceil().clamp(20.0, 90.0) as u32;
+                (a, ((w - 0.5).floor() + 1.0).clamp(a as f32, 90.0) as u32)
+            };
+            assert_eq!(centres((v, w), 20, 90), old, "{v} to {w}");
+        }
+    }
 }
 
 #[test]

@@ -72,9 +72,12 @@ fn f64_centres(lo: f64, hi: f64, x0: u32, x1: u32) -> (u32, u32) {
     if empty_interval(lo, hi) {
         return (x1, x1);
     }
-    let a = (lo - 0.5).ceil().clamp(f64::from(x0), f64::from(x1)) as u32;
-    let b = ((hi - 0.5).floor() + 1.0).clamp(f64::from(a), f64::from(x1)) as u32;
-    (a, b)
+    // `ceil` and `floor` in place: without SSE4.1 they are library calls, two on every row.
+    let (lo, hi) = (lo - 0.5, hi - 0.5);
+    let (up, down) = (lo as i64, hi as i64);
+    let a = up.saturating_add(i64::from((up as f64) < lo)).clamp(i64::from(x0), i64::from(x1));
+    let b = down.saturating_sub(i64::from(down as f64 > hi)).saturating_add(1).clamp(a, i64::from(x1));
+    (a as u32, b as u32)
 }
 
 enum Prep<T> {
