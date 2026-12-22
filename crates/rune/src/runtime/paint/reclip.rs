@@ -11,7 +11,7 @@ mod rest;
 
 pub(in crate::runtime) use rest::shrink_live_vec;
 pub(in crate::runtime::paint) use rest::{
-    headroom_for, rest_paint_state, shrink_tight_clear, shrink_tight_vec,
+    headroom_for, least_slack, rest_paint_state, shrink_tight_clear, shrink_tight_vec,
 };
 #[cfg(test)]
 pub(in crate::runtime::paint) use rest::{LARGE_ALLOC_BYTES, headroom_1_125};

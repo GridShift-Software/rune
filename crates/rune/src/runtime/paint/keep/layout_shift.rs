@@ -37,7 +37,7 @@ impl PaintRec {
 #[inline]
 pub(in crate::runtime::paint) fn reserve_twin_headroom<T>(now: &mut Vec<T>, was_len: usize, floor: usize) {
     if was_len == 0 { return; }
-    let low = was_len.saturating_add((was_len >> 5).max((floor >> 2).min(16)));
+    let low = was_len.saturating_add((was_len >> 5).max(least_slack(was_len, floor)));
     if now.capacity() < low {
         let target = headroom_for::<T>(was_len, floor);
         if target > now.capacity() { let _res = now.try_reserve_exact(target - now.len()); }

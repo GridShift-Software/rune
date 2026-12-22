@@ -12,19 +12,33 @@ use crate::runtime::paint::state::PaintState;
 /// multi-megabyte twin buffers avoid both 2× power-of-two overshoot and VM-region churn.
 pub(in crate::runtime::paint) const LARGE_ALLOC_BYTES: usize = 128 * 1024;
 
-/// Quantizes `len` to `1.125×` headroom (`len + max(len >> 3, min(floor / 4, 16))`), rounded up
-/// to a 64-element multiple while preserving small `floor` values when `raw <= floor`.
+/// The most entries any buffer keeps room for without having them. A view of a few nodes paints
+/// from two dozen such buffers, each its own allocation of up to 300 bytes an entry.
+const FEW: usize = 16;
+
+/// The slack a buffer of `len` keeps at least: a quarter of `floor`, at most 16 entries, and at
+/// most as many as it holds.
+#[inline]
+pub(in crate::runtime::paint) fn least_slack(len: usize, floor: usize) -> usize {
+    (floor >> 2).min(16).min(len.max(4))
+}
+
+/// Quantizes `len` to `1.125×` headroom (`len + max(len >> 3, least_slack)`), rounded up to a
+/// 64-element multiple, or to a [`FEW`]-element one up to `floor`, and never below the smaller of
+/// `floor` and [`FEW`].
 #[inline]
 pub(in crate::runtime::paint) fn headroom_1_125(len: usize, floor: usize) -> usize {
+    let least = floor.min(FEW);
     if len == 0 {
-        return floor;
+        return least;
     }
-    let margin = (len >> 3).max((floor >> 2).min(16));
-    let raw = len.saturating_add(margin);
-    if raw <= floor {
-        floor
+    let raw = len.saturating_add((len >> 3).max(least_slack(len, floor)));
+    if raw <= least {
+        least
+    } else if raw <= floor {
+        raw.next_multiple_of(FEW).min(floor)
     } else {
-        (raw.saturating_add(63) & !63).max(floor)
+        raw.saturating_add(63) & !63
     }
 }
 
@@ -78,11 +92,11 @@ pub(in crate::runtime::paint) fn shrink_tight_vec<T>(v: &mut Vec<T>, floor: usiz
 }
 
 /// Shrinks a live vector symmetrically: `headroom_for::<T>(v.len(), floor)` on periodic active
-/// `trim_unused` (`idle_rest = false`) and exact `1.0×` (with `floor`) on idle `rest`
+/// `trim_unused` (`idle_rest = false`) and exact `1.0×` (with `floor`, or [`FEW`]) on idle `rest`
 /// (`idle_rest = true`).
 #[inline]
 pub(in crate::runtime) fn shrink_live_vec<T>(v: &mut Vec<T>, floor: usize, idle_rest: bool) {
-    let target = if idle_rest { v.len().max(floor) } else { headroom_for::<T>(v.len(), floor) };
+    let target = if idle_rest { v.len().max(floor.min(FEW)) } else { headroom_for::<T>(v.len(), floor) };
     if v.capacity() > target {
         v.shrink_to(target);
     }
@@ -98,10 +112,10 @@ pub(in crate::runtime::paint) fn shrink_tight_clear<T>(v: &mut Vec<T>, floor: us
 }
 
 /// Clears `v` and shrinks its capacity to `headroom_for::<T>(live_len, floor)` on active trim
-/// (matching `reserve_twin_headroom`) or `floor` on idle rest.
+/// (matching `reserve_twin_headroom`) or `floor`, at most [`FEW`], on idle rest.
 #[inline]
 fn shrink_twin_clear<T>(v: &mut Vec<T>, live_len: usize, floor: usize, idle_rest: bool) {
-    let target = if idle_rest { floor } else { headroom_for::<T>(live_len, floor) };
+    let target = if idle_rest { floor.min(FEW) } else { headroom_for::<T>(live_len, floor) };
     shrink_tight_clear(v, target);
 }
 

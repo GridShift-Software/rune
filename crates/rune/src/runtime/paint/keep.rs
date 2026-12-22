@@ -640,7 +640,7 @@ pub(in crate::runtime) use reclip::shrink_live_vec;
 pub(in crate::runtime::paint) use reclip::{
     rest_paint_state, shrink_tight_clear, shrink_tight_vec,
 };
-use reclip::headroom_for;
+use reclip::{headroom_for, least_slack};
 #[cfg(test)]
 use reclip::{LARGE_ALLOC_BYTES, headroom_1_125};
 pub(in crate::runtime::paint) use scan::NodeImage;
