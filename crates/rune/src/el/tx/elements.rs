@@ -173,12 +173,14 @@ impl Tx {
     /// animations.
     ///
     /// An overlay rests at once instead, as it would after
-    /// [`rest_after`](crate::OverlaySpec::rest_after) without a frame. One on the CPU renderer also
-    /// lets go of all it kept to draw a frame sooner, glyphs, shaped text and the tables of layout
-    /// and paint, and builds its view anew, so that it holds what that view needs and nothing of the
-    /// ones before. The screen does not change. Ask for it once after a large view gave way to a
-    /// small one, not during a motion. It comes also where the small view goes on drawing now and
-    /// then, a clock with seconds say, and a rest of its own never would.
+    /// [`rest_after`](crate::OverlaySpec::rest_after) without a frame. One on the CPU renderer that
+    /// drew a view more than twice as large since the last time also lets go of all it kept to draw a
+    /// frame sooner, glyphs, shaped text and the tables of layout and paint, and builds its view anew,
+    /// so that it holds what that view needs and nothing of the ones before. The screen does not
+    /// change. Ask for it once after a large view gave way to a small one, not during a motion. It
+    /// comes also where the small view goes on drawing now and then, a clock with seconds say, and a
+    /// rest of its own never would. A poll may ask with each frame that is the last for a while, a
+    /// clock's new minute: nothing is drawn twice then.
     pub fn request_cold_trim(&mut self) {
         self.cold_mut().cold_trim = true;
     }

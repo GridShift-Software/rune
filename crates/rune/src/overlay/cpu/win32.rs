@@ -28,6 +28,8 @@ pub(in crate::overlay) struct CpuOverlay {
     pub(in crate::overlay) shown_at: Option<crate::time::Instant>,
     /// A rest was asked for and waits for the frame that starts the overlay over.
     pub(in crate::overlay) starts_over: bool,
+    /// The most instances a frame had since the overlay last started over.
+    pub(in crate::overlay) most_drawn: usize,
     /// The monitor's refresh rate and when it was read (`EnumDisplaySettings`, a kernel call that
     /// costs more than the rest of pacing): read again every `REFRESH_TTL`, or once the window
     /// moves, changes scale or hides.
@@ -235,6 +237,7 @@ impl OverlayCore {
             first_wake: crate::window::poll_pace::FirstWake::default(),
             shown_at: None,
             starts_over: false,
+            most_drawn: 0,
             pace_grid: None,
             monitor_rate: None,
             engine,
@@ -555,6 +558,7 @@ impl OverlayCore {
             let size = cpu.size;
             cpu.engine.paint_and_present(self.name, hwnd as isize, origin, size, alpha, app.rt_mut())
         };
+        if let Some(cpu) = self.cpu.as_mut() { cpu.most_drawn = cpu.most_drawn.max(app.rt().instances.len()); }
         let mut presented = false;
         let mut committed = false;
         match outcome {

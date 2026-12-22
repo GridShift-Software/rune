@@ -154,16 +154,18 @@ impl OverlayCore {
     /// the request is out. An overlay that draws now and then, a clock with seconds, may never go
     /// `rest_after` without a frame.
     ///
-    /// One on the CPU painter starts over: a runtime's tables keep room for the largest view they
-    /// held, and its caches what that view drew. All of it goes, and the frame drawn here makes what
-    /// the view that is left needs. That frame changes no pixel.
+    /// One on the CPU painter whose view was larger before starts over: a runtime's tables keep room
+    /// for the largest view they held, and its caches what that view drew. All of it goes, and the
+    /// frame drawn here makes what the view that is left needs. That frame changes no pixel.
     #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     pub(in crate::overlay) fn rest_if_asked(&mut self, app: &mut dyn OverlayApp, event_loop: Option<&winit::event_loop::ActiveEventLoop>) {
         #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
         let mut rests = app.rt().take_cold_trim();
         #[cfg(target_os = "windows")]
         if self.has_cpu() {
-            if rests {
+            let drawn = app.rt().instances.len();
+            if rests && let Some(cpu) = self.cpu.as_mut().filter(|cpu| cpu.most_drawn > drawn * 2) {
+                cpu.most_drawn = 0;
                 app.rt_mut().release_hidden();
                 self.dirty = true;
                 self.draw_cpu(app, event_loop);
