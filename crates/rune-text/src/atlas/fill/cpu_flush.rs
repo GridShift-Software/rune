@@ -129,10 +129,11 @@ impl Atlas {
                 let Some(entry) = map.get_mut(&key) else {
                     return !all;
                 };
-                if let Residency::Pending(g, fill) = *entry
+                if let Residency::Pending(g, ref fill) = *entry
                     && usize::from(g.page) == page
                     && (all || fill.is_lcd_bgr())
                 {
+                    let fill = **fill;
                     if !outlines.has_cpu_record(fill.record, fill.hint) {
                         s.evicted.push(key);
                         return false;

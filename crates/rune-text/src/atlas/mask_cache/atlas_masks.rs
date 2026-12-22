@@ -192,10 +192,10 @@ impl TextSystem {
                     if is_poisoned_zero_mask(w, h, &bytes) { continue; }
                     items.push((*key, Item::Bytes(Mask { w, h, left: i32::from(g.left), top: i32::from(g.top), lcd: g.lcd, color: false }, bytes)));
                 }
-                Residency::Pending(g, fill) | Residency::Filled(g, fill) => {
+                Residency::Pending(g, ref fill) | Residency::Filled(g, ref fill) => {
                     let (x, y, w, h) = (u32::from(g.x), u32::from(g.y), u32::from(g.w), u32::from(g.h));
                     items.push((*key, Item::Fill(Mask { w, h, left: i32::from(g.left), top: i32::from(g.top), lcd: g.lcd, color: false }, fills.len())));
-                    fills.push(QueuedFill { rect: [x, y, w, h], fill });
+                    fills.push(QueuedFill { rect: [x, y, w, h], fill: **fill });
                 }
                 Residency::GpuMask(g) => {
                     let (w, h) = (u32::from(g.w), u32::from(g.h));

@@ -83,10 +83,10 @@ pub(super) struct AtlasGlyph {
 }
 
 // Keeping `lcd: bool` separate preserves its niche so `Option<AtlasGlyph>` (`Atlas::icons`) stays
-// 14 B and `Residency` stays 44 B; inline `BrokenParagraph` packs masks into 8 B `Cell<PackedMask>` slots.
+// 14 B and `Residency` stays 24 B; inline `BrokenParagraph` packs masks into 8 B `Cell<PackedMask>` slots.
 const _: () = assert!(size_of::<AtlasGlyph>() == 14);
 const _: () = assert!(size_of::<Option<AtlasGlyph>>() == 14);
-const _: () = assert!(size_of::<Residency>() == 44);
+const _: () = assert!(size_of::<Residency>() == 24);
 
 impl AtlasGlyph {
     #[inline]

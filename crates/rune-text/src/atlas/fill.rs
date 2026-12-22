@@ -40,17 +40,17 @@ impl CgHintPipeline {
     }
 }
 
-/// Where an atlas entry's texels are.
-#[derive(Clone, Copy)]
+/// Where an atlas entry's texels are. A `Fill` is boxed because a mask drawn on the CPU needs it
+/// only until then, and the map holds a slot for every glyph and size.
 pub(crate) enum Residency {
     /// It draws nothing (a space).
     Blank,
     /// In the page's CPU copy, which goes up with its rows.
     Uploaded(AtlasGlyph),
     /// Its fill hasn't run since its texels last changed; it's in its page's queue.
-    Pending(AtlasGlyph, Fill),
+    Pending(AtlasGlyph, Box<Fill>),
     /// Filled on the GPU, with its outline record still live in `OutlineStore`.
-    Filled(AtlasGlyph, Fill),
+    Filled(AtlasGlyph, Box<Fill>),
     /// Filled on the GPU (`Renderer::atlas` holds its texels) after its settled outline epoch was
     /// released (`OutlineStore::release_keeping_backing`). Keeps `AtlasGlyph` hits warm with zero
     /// re-rasterization and zero retained `OutlineStore` rows.
@@ -78,18 +78,18 @@ pub(crate) enum ResidencyEffect {
 
 impl Residency {
     pub(crate) fn step(&mut self, event: ResidencyEvent) -> Effects<ResidencyEffect> {
-        match (*self, event) {
-            (Residency::Pending(g, _), ResidencyEvent::FilledOnCpu) => {
+        match (&*self, event) {
+            (&Residency::Pending(g, _), ResidencyEvent::FilledOnCpu) => {
                 *self = Residency::Uploaded(g);
                 Effects::none()
             }
-            (Residency::Pending(g, f), ResidencyEvent::FillRan) => {
-                *self = Residency::Filled(g, f);
+            (Residency::Pending(..), ResidencyEvent::FillRan) => {
+                self.swap_fill();
                 Effects::none()
             }
             // The rows hold the CPU copy's zeros over its texels (and their one-texel border).
             (
-                Residency::Filled(g, f),
+                &Residency::Filled(g, _),
                 ResidencyEvent::RowsUploaded {
                     page,
                     rows: (y0, y1),
@@ -98,13 +98,13 @@ impl Residency {
                 && u32::from(g.y) < y1 + 1
                 && u32::from(g.y) + u32::from(g.h) + 1 > y0 =>
             {
-                *self = Residency::Pending(g, f);
+                self.swap_fill();
                 Effects::one(ResidencyEffect::Queue)
             }
             // A settled GPU-only mask has no retained outline record to refill, so evict it to
             // re-extract on demand if an overlapping upload or resend overwrites its rows.
             (
-                Residency::GpuMask(g),
+                &Residency::GpuMask(g),
                 ResidencyEvent::RowsUploaded {
                     page,
                     rows: (y0, y1),
@@ -117,6 +117,15 @@ impl Residency {
             }
             _ => Effects::none(),
         }
+    }
+
+    /// Between waiting for its fill and having run it.
+    fn swap_fill(&mut self) {
+        *self = match std::mem::replace(self, Residency::Blank) {
+            Residency::Pending(g, fill) => Residency::Filled(g, fill),
+            Residency::Filled(g, fill) => Residency::Pending(g, fill),
+            other => other,
+        };
     }
 
     /// The mask a quad samples, if it draws.
@@ -221,7 +230,7 @@ impl Atlas {
         self.bump_page_rev(page);
         self.rasterized += 1;
         let g = AtlasGlyph::new(page, ax, ay, w, h, left, top, fill.is_lcd());
-        if let Some(prev) = self.map.insert(key, Residency::Pending(g, fill))
+        if let Some(prev) = self.map.insert(key, Residency::Pending(g, Box::new(fill)))
             && prev.outline_filled()
             && let Some(pg) = prev.mask()
         {
@@ -416,9 +425,10 @@ impl Atlas {
                 let Some(entry) = self.map.get_mut(&key) else {
                     continue;
                 };
-                if let Residency::Pending(g, fill) = *entry
+                if let Residency::Pending(g, ref fill) = *entry
                     && usize::from(g.page) == page
                 {
+                    let fill = **fill;
                     if cpu_only && !self.outlines.has_cpu_record(fill.record, fill.hint) {
                         // Never fabricate an all-zero CPU mask when the outline record was already
                         // dropped from CPU texels: keep GPU-fillable entries pending for
@@ -491,8 +501,8 @@ impl Atlas {
         let mut evicted = Vec::new();
         for (key, entry) in self.map.iter_mut() {
             match *entry {
-                Residency::Filled(g, fill) => {
-                    *entry = Residency::Pending(g, fill);
+                Residency::Filled(g, _) => {
+                    entry.swap_fill();
                     queued.push((usize::from(g.page), *key));
                 }
                 Residency::GpuMask(_) => evicted.push(*key),

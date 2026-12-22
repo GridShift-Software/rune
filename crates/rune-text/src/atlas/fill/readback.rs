@@ -57,8 +57,8 @@ impl Atlas {
         }
         let (ux, uy) = (uxf as u32, uyf as u32);
         let (g, fill) = self.map.values().find_map(|r| match *r {
-            Residency::Pending(g, fill) | Residency::Filled(g, fill)
-                if usize::from(g.page) == page && u32::from(g.x) == ux && u32::from(g.y) == uy => Some((g, fill)),
+            Residency::Pending(g, ref fill) | Residency::Filled(g, ref fill)
+                if usize::from(g.page) == page && u32::from(g.x) == ux && u32::from(g.y) == uy => Some((g, **fill)),
             _ => None,
         })?;
         Some((fill, [u32::from(g.x), u32::from(g.y)], u32::from(g.w), u32::from(g.h), g.lcd, w, need))
@@ -186,7 +186,7 @@ impl Atlas {
         let mut unavailable = 0usize;
         for r in self.map.values() {
             match *r {
-                Residency::Filled(g, fill) => {
+                Residency::Filled(g, ref fill) => {
                     let (x, y, w, h) = (u32::from(g.x), u32::from(g.y), u32::from(g.w), u32::from(g.h));
                     if w == 0 || h == 0 {
                         continue;
@@ -200,7 +200,7 @@ impl Atlas {
                         continue;
                     }
                     let mut bytes = Vec::with_capacity(need);
-                    crate::outline::fill_mask(&self.outlines, &fill, [x, y], w, h, &mut bytes);
+                    crate::outline::fill_mask(&self.outlines, fill, [x, y], w, h, &mut bytes);
                     if bytes.len() != need {
                         unavailable += 1;
                         continue;
@@ -232,7 +232,7 @@ impl crate::TextSystem {
         let mut unavailable = 0usize;
         for (key, r) in &self.atlas.map {
             match *r {
-                Residency::Filled(g, fill) => {
+                Residency::Filled(g, ref fill) => {
                     let (x, y, w, h) = (u32::from(g.x), u32::from(g.y), u32::from(g.w), u32::from(g.h));
                     if w == 0 || h == 0 {
                         continue;
@@ -243,8 +243,8 @@ impl crate::TextSystem {
                     };
                     let mut bytes = Vec::with_capacity(need);
                     if self.atlas.outlines.has_cpu_record(fill.record, fill.hint) {
-                        crate::outline::fill_mask(&self.atlas.outlines, &fill, [x, y], w, h, &mut bytes);
-                    } else if let Some((local_store, local_fill)) = self.rebuild_outline_fill(&fill) {
+                        crate::outline::fill_mask(&self.atlas.outlines, fill, [x, y], w, h, &mut bytes);
+                    } else if let Some((local_store, local_fill)) = self.rebuild_outline_fill(fill) {
                         crate::outline::fill_mask(&local_store, &local_fill, [x, y], w, h, &mut bytes);
                     } else {
                         unavailable += 1;
