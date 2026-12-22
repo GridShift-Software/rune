@@ -10,44 +10,44 @@ fn small_menu_bar_label_allocates_at_most_256_kib_in_text_atlas() {
     let mut quads = Vec::new();
     text.glyphs_for_layout(&layout, 2.0, [0.0, 0.0], true, &mut quads);
     assert!(!quads.is_empty(), "label produced glyph quads");
-    assert_eq!(
-        text.atlas.data.len(),
-        ATLAS_CPU_START_ROWS as usize * ATLAS_SIZE as usize,
-        "small overlay label must allocate the starting rows only, not 4 MiB (got {} bytes)",
-        text.atlas.data.len(),
+    let rows = text.atlas.data.len() / ATLAS_SIZE as usize;
+    assert!(
+        rows > 0 && rows <= 32 && rows.is_multiple_of(ATLAS_CPU_ROW_STEP as usize),
+        "small overlay label must hold the rows of its one shelf, not 4 MiB (got {rows} rows)",
     );
     assert!(text.atlas.pages.is_empty());
 }
 
 #[test]
-fn cpu_atlas_starts_small_and_grows_in_power_of_two_row_steps_with_intact_pixels() {
+fn cpu_atlas_starts_small_and_grows_in_small_row_steps_with_intact_pixels() {
+    let bytes = |rows: usize| rows * ATLAS_SIZE as usize;
     let mut atlas = Atlas::new();
     assert!(atlas.data.is_empty());
 
-    // Place a 2000x80 mask on row 1 -> stays in initial 128-row (256 KiB) allocation.
+    // Place a 2000x80 mask on row 1 -> needs row 82 -> 84 rows (168 KiB).
     let g0 = atlas.put(2000, 80, &vec![41u8; 2000 * 80], 0, 0).expect("first band");
     assert_eq!(g0.page, 0);
-    assert_eq!(atlas.data.len(), 128 * ATLAS_SIZE as usize);
+    assert_eq!(atlas.data.len(), bytes(trim::cpu_rows(u32::from(g0.y) + 81) as usize));
+    assert!(atlas.data.len() <= bytes(84));
 
-    // Next 2000x80 mask wraps to row 82 -> needs row 163 -> doubles to 256 rows (512 KiB).
+    // Next 2000x80 mask wraps to row 82 -> needs row 163 -> 164 rows (328 KiB).
     let g1 = atlas.put(2000, 80, &vec![82u8; 2000 * 80], 0, 0).expect("second band");
     assert_eq!(g1.page, 0);
-    assert_eq!(atlas.data.len(), 256 * ATLAS_SIZE as usize);
+    assert_eq!(atlas.data.len(), bytes(trim::cpu_rows(u32::from(g1.y) + 81) as usize));
+    assert!(atlas.data.len() <= bytes(168));
 
-    // Cross 256 -> 512 rows (1 MiB).
     let g2 = atlas.put(2000, 150, &vec![123u8; 2000 * 150], 0, 0).expect("third band");
     assert_eq!(g2.page, 0);
-    assert_eq!(atlas.data.len(), 512 * ATLAS_SIZE as usize);
+    assert_eq!(atlas.data.len(), bytes(trim::cpu_rows(u32::from(g2.y) + 151) as usize));
 
-    // Cross 512 -> 1024 rows (2 MiB).
     let g3 = atlas.put(2000, 400, &vec![164u8; 2000 * 400], 0, 0).expect("fourth band");
     assert_eq!(g3.page, 0);
-    assert_eq!(atlas.data.len(), 1024 * ATLAS_SIZE as usize);
+    assert_eq!(atlas.data.len(), bytes(trim::cpu_rows(u32::from(g3.y) + 401) as usize));
 
-    // Cross 1024 -> 2048 rows (4 MiB).
     let g4 = atlas.put(2000, 600, &vec![205u8; 2000 * 600], 0, 0).expect("fifth band");
     assert_eq!(g4.page, 0);
-    assert_eq!(atlas.data.len(), 2048 * ATLAS_SIZE as usize);
+    assert_eq!(atlas.data.len(), bytes(trim::cpu_rows(u32::from(g4.y) + 601) as usize));
+    assert!(atlas.data.capacity() <= bytes(ATLAS_SIZE as usize), "no room beyond a whole page");
 
     // Every earlier mask kept its exact pixels across all four resizes.
     for (g, want) in [(g0, 41u8), (g1, 82), (g2, 123), (g3, 164), (g4, 205)] {
@@ -55,18 +55,18 @@ fn cpu_atlas_starts_small_and_grows_in_power_of_two_row_steps_with_intact_pixels
         assert_eq!(atlas.data[at], want, "mask at y={} corrupted after growth", g.y);
     }
 
-    // Overflow onto secondary page 1: page 1 ALSO starts at 128 rows (256 KiB), not 4 MiB,
-    // and grows cleanly to 256 rows (512 KiB) when a second band crosses row 128.
+    // Overflow onto secondary page 1: page 1 ALSO starts with the rows of its first band, not
+    // 4 MiB, and grows cleanly by the rows of the second.
     let fill_tail = atlas.put(2000, 700, &vec![10u8; 2000 * 700], 0, 0).expect("fill page 0 tail");
     assert_eq!(fill_tail.page, 0);
     let p1_a = atlas.put(2000, 80, &vec![211u8; 2000 * 80], 0, 0).expect("page 1 first band");
     assert_eq!(p1_a.page, 1);
     assert_eq!(atlas.pages.len(), 1);
-    assert_eq!(atlas.pages[0].data.len(), 128 * ATLAS_SIZE as usize, "secondary page starts at 256 KiB");
+    assert_eq!(atlas.pages[0].data.len(), bytes(trim::cpu_rows(u32::from(p1_a.y) + 81) as usize));
 
     let p1_b = atlas.put(2000, 80, &vec![222u8; 2000 * 80], 0, 0).expect("page 1 second band");
     assert_eq!(p1_b.page, 1);
-    assert_eq!(atlas.pages[0].data.len(), 256 * ATLAS_SIZE as usize, "secondary page grows to 512 KiB");
+    assert_eq!(atlas.pages[0].data.len(), bytes(trim::cpu_rows(u32::from(p1_b.y) + 81) as usize));
     assert_eq!(atlas.pages[0].data[((u32::from(p1_a.y) + 40) * ATLAS_SIZE + u32::from(p1_a.x) + 10) as usize], 211);
     assert_eq!(atlas.pages[0].data[((u32::from(p1_b.y) + 40) * ATLAS_SIZE + u32::from(p1_b.x) + 10) as usize], 222);
 
@@ -123,7 +123,7 @@ fn page_evictions_bound_empty_icon_entries() {
     let mut atlas = Atlas::new();
     assert_eq!(atlas.put(2040, 2040, &vec![1; 2040 * 2040], 0, 0).expect("fills page 0").page, 0);
     let kept = atlas.put(8, 8, &[2; 64], 0, 0).expect("page 1 mask");
-    let ik = |icon, size| IconKey { icon: IconCacheKey::Static(icon), size, stroke_scale: crate::icon::stroke_scale::DEFAULT_STROKE_SCALE_Q };
+    let ik = |icon, size| IconKey { icon: IconCacheKey::Static(icon), size, stroke_scale: crate::icon::stroke_scale::DEFAULT_STROKE_SCALE_Q, part: 0 };
     atlas.icons.insert(ik(usize::MAX, 0), Some(kept));
     atlas.icons.insert(ik(usize::MAX, 1), None);
     let per_round = MAX_EMPTY_ICONS / 3;
@@ -380,7 +380,7 @@ fn rectangle_uploads_leave_the_same_texels_as_full_width_rows() {
         |a, _| a.evict_page(0),
         |a, _| a.resend_page(0),
         |a, _| a.resend_rows(),
-        |a, _| a.dirty = Some((0, ATLAS_CPU_START_ROWS - 8)),
+        |a, _| a.dirty = Some((0, a.page_rows(0))),
     ];
     for round in 0..2 {
         for (i, op) in ops.iter().enumerate() {
@@ -506,7 +506,7 @@ fn skipping_upload_scans_matches_scanning_every_upload() {
         let (mut fast, mut scan) = (Atlas::new(), Atlas::new());
         // Zeroed by the allocator rather than grown a byte at a time in a debug build.
         for atlas in [&mut fast, &mut scan] {
-            atlas.data = vec![0; (ATLAS_CPU_START_ROWS * ATLAS_SIZE) as usize];
+            atlas.data = vec![0; (32 * ATLAS_SIZE) as usize];
             atlas.outlines = crate::outline::OutlineStore::from_texels(vec![[0; 4], [1, 0, 0, 0]]);
         }
         let mut ops = Vec::new();
@@ -553,7 +553,7 @@ fn released_masks_free_every_page_and_no_old_slot_matches_again() {
     assert_eq!(fill0.page, 0);
     let (slot1, gen1) = atlas.put_bordered(12, &[9; 144]).expect("page 1 slot");
     assert_eq!(slot1.page, 1);
-    let ik = IconKey { icon: IconCacheKey::Static(1), size: 12, stroke_scale: crate::icon::stroke_scale::DEFAULT_STROKE_SCALE_Q };
+    let ik = IconKey { icon: IconCacheKey::Static(1), size: 12, stroke_scale: crate::icon::stroke_scale::DEFAULT_STROKE_SCALE_Q, part: 0 };
     atlas.icons.insert(ik, Some(slot1));
     assert_eq!(atlas.page_count(), 2);
     assert!(atlas.has_pending_fills());
@@ -844,27 +844,29 @@ fn trim_unused_reclaims_empty_and_post_reset_cpu_atlas_pages_with_hysteresis() {
     let mut atlas = Atlas::new();
     let full_bytes = (ATLAS_SIZE * ATLAS_SIZE) as usize;
     let strip = vec![17u8; (ATLAS_SIZE - 2) as usize * 300];
+    let strips = (trim::cpu_rows(5 * 301) * ATLAS_SIZE) as usize;
     for _ in 0..5 {
         assert!(atlas.put(ATLAS_SIZE - 2, 300, &strip, 0, 0).is_some());
     }
-    assert_eq!(atlas.data.len(), full_bytes, "page 0 grew to full 4 MiB");
+    assert_eq!(atlas.data.len(), strips, "page 0 holds the strips' rows and no more");
 
-    // Evicting page 0 leaves an empty shelf; trim_unused drops the 4 MiB CPU buffer completely.
+    // Evicting page 0 leaves an empty shelf; trim_unused drops the CPU buffer, whose room has
+    // doubled to the whole page, completely.
     atlas.evict_page(0);
     assert_eq!(atlas.data.capacity(), full_bytes);
     atlas.trim_unused();
     assert_eq!(atlas.data.capacity(), 0, "empty page frees full 4 MiB shadow buffer");
 
-    // Re-grow page 0 to 4 MiB, reset, then place one small glyph (uses <= 128 rows = 256 KiB).
+    // Re-grow page 0, reset, then place one small glyph (uses 10 rows).
     for _ in 0..5 {
         assert!(atlas.put(ATLAS_SIZE - 2, 300, &strip, 0, 0).is_some());
     }
-    assert_eq!(atlas.data.len(), full_bytes);
+    assert_eq!(atlas.data.len(), strips);
     atlas.evict_page(0);
     let g = atlas.put(8, 8, &[99u8; 64], 0, 0).expect("small glyph after reset");
     atlas.trim_unused();
-    let start_bytes = (ATLAS_CPU_START_ROWS * ATLAS_SIZE) as usize;
-    assert_eq!(atlas.data.len(), start_bytes, "post-reset page truncates to the starting rows");
+    let start_bytes = (trim::cpu_rows(u32::from(g.y) + 9) * ATLAS_SIZE) as usize;
+    assert_eq!(atlas.data.len(), start_bytes, "post-reset page truncates to the glyph's rows");
     assert!(
         atlas.data.capacity() <= start_bytes * 2,
         "post-reset page shrinks with 2x hysteresis: cap={}",

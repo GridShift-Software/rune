@@ -6,7 +6,7 @@ use crate::atlas::fill::{
     Fill, OutlineEpochEffect, OutlineEpochEvent, OutlineEpochState, QUIET_TRIMS_BEFORE_RELEASE,
     Residency,
 };
-use crate::atlas::{ATLAS_CPU_START_ROWS, GlyphKey};
+use crate::atlas::{ATLAS_CPU_ROW_STEP, GlyphKey};
 
 fn key(glyph: u32) -> GlyphKey {
     GlyphKey::new(1, 0, glyph, 16f32.to_bits(), 0, 0, 0, 0, 0, 0, false)
@@ -61,8 +61,8 @@ fn release_cpu_pages_drops_flat_shadows_and_migrates_live_masks() {
 
     let cpu_before = atlas.cpu_bytes();
     assert!(
-        cpu_before >= (ATLAS_CPU_START_ROWS * ATLAS_SIZE) as usize,
-        "CPU backing allocated at least 256 KiB before release: {cpu_before}",
+        cpu_before >= (ATLAS_CPU_ROW_STEP * ATLAS_SIZE) as usize,
+        "CPU backing held whole rows before release: {cpu_before}",
     );
     let expected_page0 = atlas.data.clone();
 

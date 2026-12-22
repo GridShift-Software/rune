@@ -2,17 +2,29 @@
 
 use std::collections::HashMap;
 
-use super::{ATLAS_CPU_START_ROWS, ATLAS_SIZE, Atlas, AtlasBacking, GlyphMap, union_rows};
+use super::{ATLAS_CPU_ROW_STEP, ATLAS_SIZE, Atlas, AtlasBacking, GlyphMap, union_rows};
 use crate::IconCacheKey;
 
 pub(crate) static ATLAS_GAUGE: procwatch::Gauge = procwatch::Gauge::heap("rune.text.atlas");
 
+/// The rows a page's CPU copy holds when masks or dirty rows reach `need` rows.
+pub(super) fn cpu_rows(need: u32) -> u32 {
+    need.clamp(1, ATLAS_SIZE).next_multiple_of(ATLAS_CPU_ROW_STEP).min(ATLAS_SIZE)
+}
+
 pub(super) fn ensure_rows(data: &mut Vec<u8>, need_rows: u32) {
-    let rows = need_rows.clamp(ATLAS_CPU_START_ROWS, ATLAS_SIZE).next_power_of_two().min(ATLAS_SIZE);
-    let bytes = rows as usize * ATLAS_SIZE as usize;
-    if data.len() < bytes {
-        data.resize(bytes, 0);
+    let bytes = cpu_rows(need_rows) as usize * ATLAS_SIZE as usize;
+    if data.len() >= bytes {
+        return;
     }
+    if data.capacity() < bytes {
+        // Room for twice the rows, so a page that fills moves its texels a few times at most.
+        // Nothing writes the spare rows, so they take no memory until a shelf reaches them.
+        let page = ATLAS_SIZE as usize * ATLAS_SIZE as usize;
+        let room = data.capacity().saturating_mul(2).clamp(bytes, page);
+        data.reserve_exact(room - data.len());
+    }
+    data.resize(bytes, 0);
 }
 
 fn shrink_page_data(
@@ -32,11 +44,7 @@ fn shrink_page_data(
         }
         return;
     }
-    let target_rows = used_rows
-        .clamp(ATLAS_CPU_START_ROWS, ATLAS_SIZE)
-        .next_power_of_two()
-        .min(ATLAS_SIZE);
-    let target_bytes = target_rows as usize * ATLAS_SIZE as usize;
+    let target_bytes = cpu_rows(used_rows) as usize * ATLAS_SIZE as usize;
     let keep_cap = target_bytes
         .saturating_mul(2)
         .min(ATLAS_SIZE as usize * ATLAS_SIZE as usize);
@@ -79,11 +87,7 @@ fn page_cpu_residency(
     } else if used_rows == 0 {
         allocated
     } else {
-        let target_rows = used_rows
-            .clamp(ATLAS_CPU_START_ROWS, ATLAS_SIZE)
-            .next_power_of_two()
-            .min(ATLAS_SIZE);
-        let keep_cap = (target_rows as u64)
+        let keep_cap = (cpu_rows(used_rows) as u64)
             .saturating_mul(ATLAS_SIZE as u64)
             .saturating_mul(2)
             .min((ATLAS_SIZE as u64).saturating_mul(ATLAS_SIZE as u64));
