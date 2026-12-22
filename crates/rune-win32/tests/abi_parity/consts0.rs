@@ -243,6 +243,8 @@ fn consts0() {
     check_val!(Win32::System::Memory::GMEM_ZEROINIT);
     check_val!(Win32::System::Memory::LowMemoryResourceNotification);
     check_val!(Win32::System::Memory::PAGE_READONLY);
+    check_val!(Win32::System::Memory::PAGE_READWRITE);
+    check_val!(Win32::System::Memory::MEM_COMMIT);
     check_val!(Win32::System::Ole::CF_HDROP);
     check_val!(Win32::System::Ole::CF_UNICODETEXT);
     check_val!(Win32::System::Ole::DROPEFFECT_COPY);

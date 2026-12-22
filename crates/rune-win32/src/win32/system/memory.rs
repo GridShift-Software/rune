@@ -3,6 +3,7 @@
 crate::link::link!("kernel32.dll" "system" {
     pub fn CreateFileMappingW(hfile: crate::Win32::Foundation::HANDLE, lpfilemappingattributes: *const crate::Win32::Security::SECURITY_ATTRIBUTES, flprotect: PAGE_PROTECTION_FLAGS, dwmaximumsizehigh: u32, dwmaximumsizelow: u32, lpname: crate::core::PCWSTR) -> crate::Win32::Foundation::HANDLE;
     pub fn CreateMemoryResourceNotification(notificationtype: MEMORY_RESOURCE_NOTIFICATION_TYPE) -> crate::Win32::Foundation::HANDLE;
+    pub fn DiscardVirtualMemory(virtualaddress: *mut ::core::ffi::c_void, size: usize) -> u32;
     pub fn GlobalAlloc(uflags: GLOBAL_ALLOC_FLAGS, dwbytes: usize) -> crate::Win32::Foundation::HGLOBAL;
     pub fn GlobalLock(hmem: crate::Win32::Foundation::HGLOBAL) -> *mut ::core::ffi::c_void;
     pub fn GlobalSize(hmem: crate::Win32::Foundation::HGLOBAL) -> usize;
@@ -11,18 +12,43 @@ crate::link::link!("kernel32.dll" "system" {
     pub fn PrefetchVirtualMemory(hprocess: crate::Win32::Foundation::HANDLE, numberofentries: usize, virtualaddresses: *const WIN32_MEMORY_RANGE_ENTRY, flags: u32) -> crate::core::BOOL;
     pub fn QueryMemoryResourceNotification(resourcenotificationhandle: crate::Win32::Foundation::HANDLE, resourcestate: *mut crate::core::BOOL) -> crate::core::BOOL;
     pub fn UnmapViewOfFile(lpbaseaddress: MEMORY_MAPPED_VIEW_ADDRESS) -> crate::core::BOOL;
+    pub fn VirtualQuery(lpaddress: *const ::core::ffi::c_void, lpbuffer: *mut MEMORY_BASIC_INFORMATION, dwlength: usize) -> usize;
 });
 
 pub type FILE_MAP = u32;
 pub type GLOBAL_ALLOC_FLAGS = u32;
 pub type MEMORY_RESOURCE_NOTIFICATION_TYPE = i32;
 pub type PAGE_PROTECTION_FLAGS = u32;
+pub type PAGE_TYPE = u32;
+pub type VIRTUAL_ALLOCATION_TYPE = u32;
 
 pub const FILE_MAP_READ: FILE_MAP = 4u32;
 pub const GMEM_MOVEABLE: GLOBAL_ALLOC_FLAGS = 2u32;
 pub const GMEM_ZEROINIT: GLOBAL_ALLOC_FLAGS = 64u32;
 pub const LowMemoryResourceNotification: MEMORY_RESOURCE_NOTIFICATION_TYPE = 0i32;
+pub const MEM_COMMIT: VIRTUAL_ALLOCATION_TYPE = 4096u32;
 pub const PAGE_READONLY: PAGE_PROTECTION_FLAGS = 2u32;
+pub const PAGE_READWRITE: PAGE_PROTECTION_FLAGS = 4u32;
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct MEMORY_BASIC_INFORMATION {
+    pub BaseAddress: *mut ::core::ffi::c_void,
+    pub AllocationBase: *mut ::core::ffi::c_void,
+    pub AllocationProtect: PAGE_PROTECTION_FLAGS,
+    #[cfg(any(target_arch = "aarch64", target_arch = "arm64ec", target_arch = "x86_64"))]
+    pub PartitionId: u16,
+    pub RegionSize: usize,
+    pub State: VIRTUAL_ALLOCATION_TYPE,
+    pub Protect: PAGE_PROTECTION_FLAGS,
+    pub Type: PAGE_TYPE,
+}
+
+impl Default for MEMORY_BASIC_INFORMATION {
+    fn default() -> Self {
+        unsafe { ::core::mem::zeroed() }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]

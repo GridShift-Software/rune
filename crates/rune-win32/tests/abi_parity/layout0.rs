@@ -667,6 +667,9 @@ fn layout0() {
     check_layout!(Win32::System::Memory::MEMORY_RESOURCE_NOTIFICATION_TYPE);
     check_layout!(Win32::System::Memory::PAGE_PROTECTION_FLAGS);
     check_layout!(Win32::System::Memory::WIN32_MEMORY_RANGE_ENTRY);
+    check_layout!(Win32::System::Memory::MEMORY_BASIC_INFORMATION);
+    check_offsets!(Win32::System::Memory::MEMORY_BASIC_INFORMATION => BaseAddress, AllocationBase, AllocationProtect, RegionSize, State, Protect, Type);
+    check_default::<rune_win32::Win32::System::Memory::MEMORY_BASIC_INFORMATION>();
     check_offsets!(Win32::System::Memory::WIN32_MEMORY_RANGE_ENTRY => VirtualAddress, NumberOfBytes);
     check_default::<rune_win32::Win32::System::Memory::WIN32_MEMORY_RANGE_ENTRY>();
     check_layout!(Win32::System::Ole::CLIPBOARD_FORMAT);

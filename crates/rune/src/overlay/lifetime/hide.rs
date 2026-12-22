@@ -164,6 +164,7 @@ impl OverlayCore {
         #[cfg(target_os = "windows")]
         if let Some(cpu) = &mut self.cpu {
             cpu.engine.give_back(all, app.rt_mut());
+            crate::platform::win32::dead_stack::release();
         }
         if let (Some(gpu), Some(renderer)) = (&self.gpu, &mut self.renderer) {
             self.retire.give_back(

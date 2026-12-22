@@ -11,6 +11,7 @@ mod cloak;
 pub(crate) mod compositor_clock;
 pub(crate) mod dark_mode;
 pub(crate) mod dcomp_handover;
+pub(crate) mod dead_stack;
 pub(crate) mod dib;
 pub(crate) mod direct_manipulation;
 mod dpi_drag;
