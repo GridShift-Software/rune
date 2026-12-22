@@ -160,6 +160,7 @@ pub mod system_fonts {
     pub fn family_coverage(_family: &str, _chars: &[char]) -> Option<usize> { None }
     pub fn family_maps(_family: &str, _ch: char) -> Option<bool> { None }
     pub fn prewarm_system_fonts() {}
+    pub fn prewarm_fallback_fonts<'a>(_: impl IntoIterator<Item = (&'a str, &'a str)>) {}
     pub fn set_system_fonts(enabled: bool) { SYSTEM_FONTS.store(enabled, Ordering::Relaxed); }
     pub fn system_fonts_enabled() -> bool { SYSTEM_FONTS.load(Ordering::Relaxed) }
     pub fn system_font_files(_fragments: &[&str]) -> Vec<PathBuf> { Vec::new() }

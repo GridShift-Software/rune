@@ -115,6 +115,7 @@ pub use crate::fonts::system_fonts::InstalledFamily;
 pub use crate::fonts::system_fonts::family_coverage;
 pub use crate::fonts::system_fonts::family_maps;
 pub use crate::fonts::system_fonts::installed_families;
+pub use crate::fonts::system_fonts::prewarm_fallback_fonts;
 pub use crate::fonts::system_fonts::prewarm_system_fonts;
 pub use crate::fonts::system_fonts::set_system_fonts;
 pub use crate::fonts::system_fonts::system_fonts_enabled;

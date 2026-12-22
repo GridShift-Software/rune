@@ -659,6 +659,18 @@ fn waiting_for_fallbacks_ends_with_the_last_one_asked_for_or_the_time() {
 }
 
 #[test]
+fn fonts_asked_for_ahead_lie_in_the_cache_when_a_window_looks_for_them() {
+    if !super::super::system_fonts_enabled() {
+        return;
+    }
+    let _worker = WORKER_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    super::super::prewarm_fallback_fonts([("plain", "en"), ("han \u{6F22}\u{5B57}", "ja")]);
+    assert!(wait_until(Duration::from_secs(20), || !super::fallback_worker_running()));
+    let files = super::super::platform::fallback_family_files(&['\u{6F22}'], Some("ja"));
+    assert_eq!(blobs::try_cached_paths(&files).map(|found| found.len()), Some(files.len()));
+}
+
+#[test]
 fn a_letter_whose_font_is_on_its_way_shows_no_box() {
     let mut ts = TextSystem::new_local(&[], ("Inter", "ui-monospace"));
     ts.set_async_fallback_waker(Some(Arc::new(|| {})));

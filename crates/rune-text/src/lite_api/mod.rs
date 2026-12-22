@@ -97,7 +97,7 @@ pub use fonts::on_demand::{
     self, LazyFont, register_lazy_font, register_lazy_font_for, register_lazy_font_with,
 };
 pub use fonts::system_fonts::{
-    InstalledFamily, family_coverage, family_maps, installed_families, prewarm_system_fonts,
+    InstalledFamily, family_coverage, family_maps, installed_families, prewarm_fallback_fonts, prewarm_system_fonts,
     set_system_fonts, system_fonts_enabled,
 };
 pub use fonts::{

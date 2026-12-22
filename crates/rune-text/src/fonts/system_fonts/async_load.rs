@@ -518,6 +518,27 @@ fn dispatch_job(item: WorkItem) -> bool {
     FALLBACK_WORKER.enqueue(item, run_work_item, abort_work_item)
 }
 
+/// Has the worker load the files of the fallback fonts `text` needs in `language` into the shared
+/// `blobs` cache, for nobody in particular.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn load_ahead(text: &str, language: &str) {
+    let mut chars: Vec<char> = text.chars().filter(|ch| !ch.is_ascii()).collect();
+    chars.sort_unstable();
+    chars.dedup();
+    if chars.is_empty() { return; }
+    let job = FallbackJob::MissingChars(Box::new(MissingCharsJob {
+        chars,
+        locale: Some(language.to_owned()),
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        windows_text_symbols: false,
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        windows_segoe_styles: super::windows_fast_path::SegoeStyles::NONE,
+        #[cfg(any(windows, all(test, not(target_arch = "wasm32"))))]
+        windows_fonts_dir: None,
+    }));
+    dispatch_job(WorkItem { job, inbox: Weak::new(), waker: Arc::new(|| {}) });
+}
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(super) fn fallback_worker_running() -> bool {
     FALLBACK_WORKER.is_running()

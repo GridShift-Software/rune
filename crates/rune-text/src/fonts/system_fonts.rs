@@ -107,6 +107,28 @@ pub fn prewarm_system_fonts() {
     platform::prewarm();
 }
 
+/// Starts loading the system fonts that `texts` need where the app's own lack a letter, each text
+/// with its BCP 47 language, on the thread that loads them for windows.
+///
+/// A window's first frame looks its missing letters up only once it lays its text out, and waits for
+/// them. Called at the start of `main` with the texts that frame shows, this has most of the wait
+/// behind it by then. Returns at once, and does nothing when system fonts are disabled.
+///
+/// ```no_run
+/// rune::text::prewarm_fallback_fonts([("日本語", "ja"), ("한국어", "ko")]);
+/// ```
+pub fn prewarm_fallback_fonts<'a>(texts: impl IntoIterator<Item = (&'a str, &'a str)>) {
+    if !system_fonts_enabled() {
+        return;
+    }
+    for (text, language) in texts {
+        #[cfg(not(target_arch = "wasm32"))]
+        async_load::load_ahead(text, language);
+        #[cfg(target_arch = "wasm32")]
+        let _ = (text, language);
+    }
+}
+
 /// Releases process-wide idle platform font discovery state (e.g. Linux fontconfig `SYSTEM`).
 pub(crate) fn rest_platform() {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
