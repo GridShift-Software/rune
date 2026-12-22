@@ -157,3 +157,30 @@ fn an_element_draws_its_oval_corners_in_one_instance() {
         ([3.0; 4], [0.0, 0.75, 0.0, -2.0], true),
     ]);
 }
+
+/// The bar of `bar`'s second row, with a round hole at its right end or whole.
+fn holed(cut: &bool, _: &mut Cx<bool>) -> El {
+    let bar = el().absolute(10.0, 14.0).size(40.0, 6.0).fill(Color::WHITE).radius_xy(4.0, 2.0);
+    el().size(96.0, 64.0).child(if *cut { bar.cutout_circle([40.0, 3.0], 5.0, 6.0) } else { bar })
+}
+
+#[test]
+fn a_round_hole_leaves_a_box_its_oval_corners() {
+    let [whole, cut] = [false, true].map(|cut| {
+        let mut rt = Runtime::new(cut, holed, (96.0, 64.0), Env::default());
+        rt.set_renderer_kind(RendererKind::Cpu);
+        rt.frame(0.0);
+        let scene = Scene::new(&rt.instances, &rt.text.atlas, &rt.images, SIZE, [0.0; 4]).srgb_blend(true);
+        let mut got = vec![0u8; (SIZE.0 * SIZE.1 * 4) as usize];
+        paint(&scene, &mut Target::new(&mut got, SIZE.0, SIZE.1), 1).expect("paints the bar");
+        got
+    });
+    let alpha = |picture: &[u8], x: u32, y: u32| picture[((y * SIZE.0 + x) * 4 + 3) as usize];
+    for y in 0..SIZE.1 {
+        for x in 0..40 {
+            let (cut, whole) = (alpha(&cut, x, y), alpha(&whole, x, y));
+            assert!(cut.abs_diff(whole) <= 1, "at {x}, {y}: {cut} for {whole}");
+        }
+    }
+    assert_eq!((alpha(&whole, 49, 17), alpha(&cut, 49, 17)), (255, 0), "the hole is cut");
+}

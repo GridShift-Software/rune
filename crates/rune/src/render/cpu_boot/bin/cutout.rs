@@ -5,6 +5,7 @@
 //! `Kind::Image` with no children or other layer modifiers, `cpu_boot` draws it inline without
 //! allocating or clearing a scratch `Rgba16Float` tile (`Show::InlineCutout`).
 
+use super::super::shade::is_oval;
 use super::{Layer, Show};
 use crate::render::{Instance, Kind, NO_CLIP};
 
@@ -76,10 +77,11 @@ pub(super) fn detect_inline_cutouts(
             let cur_end = layers[cur].end;
             if cur_end == cur_begin + 2 {
                 let leaf_idx = cur_begin + 1;
-                if matches!(
-                    instances.get(leaf_idx as usize).and_then(Instance::kind),
-                    Some(Kind::Rect | Kind::Image)
-                ) {
+                // Oval corners are drawn by their area, which the inline draw has no form of.
+                if instances.get(leaf_idx as usize).is_some_and(|i| match i.kind() {
+                    Some(Kind::Rect) => !is_oval(i),
+                    kind => kind == Some(Kind::Image),
+                }) {
                     matched_leaf = Some(leaf_idx);
                 }
                 break;
