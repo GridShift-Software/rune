@@ -301,15 +301,17 @@ impl Windows {
         )
     }
 
-    /// Whether the [`Self::cleanup`] asked for has nothing to do: it is the one a turn starts with,
-    /// before any event, and nothing was asked for since the last turn ended. That end settled the
-    /// rest (session lock, parked GPUs, watches), and each event cleans up after itself.
+    /// Whether the [`Self::cleanup`] asked for has nothing to do (see [`skips_cleanup`]). It is the
+    /// one a turn starts with, or that of an event which came while the last turn ended, so what the
+    /// hosts ask for is looked up anew.
     pub(in crate::window) fn starts_clean(&self, event_loop: &ActiveEventLoop) -> bool {
-        TURN_ENDED.replace(false)
-            && !event_loop.exiting()
-            && !self.quit_cleanup.is_active()
-            && self.retired_gpus.is_empty()
-            && !self.turn_needs_cleanup()
+        skips_cleanup(
+            TURN_ENDED.replace(false),
+            event_loop.exiting(),
+            self.quit_cleanup.is_active(),
+            !self.retired_gpus.is_empty(),
+            || self.turn_needs_cleanup(),
+        )
     }
 
     pub(super) fn exit_hosts(&mut self, event_loop: &ActiveEventLoop) {
@@ -463,6 +465,19 @@ pub(super) fn needs_turn_cleanup(
         || hosts.into_iter().any(|h| {
             h.finished || h.pending_overlays || h.pending_shared_windows || h.pending_focus_window
         })
+}
+
+/// Whether a `Windows::cleanup` is left out: the first since a turn `ended`, with nothing `asked`
+/// for (see [`needs_turn_cleanup`]). That end settled the session lock, the parked GPUs and the
+/// watches. A loop that exits, a quit under way and retired GPUs have each cleanup run.
+pub(super) fn skips_cleanup(
+    ended: bool,
+    exiting: bool,
+    quitting: bool,
+    retired_gpus: bool,
+    asked: impl FnOnce() -> bool,
+) -> bool {
+    ended && !exiting && !quitting && !retired_gpus && !asked()
 }
 
 fn reconcile_file_dialog_suspension(

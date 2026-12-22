@@ -1,4 +1,4 @@
-use super::lifecycle::{TurnCleanupHostFlags, needs_turn_cleanup};
+use super::lifecycle::{TurnCleanupHostFlags, needs_turn_cleanup, skips_cleanup};
 use super::{
     DeviceEventListenEffect, DeviceEventListenEvent, DeviceEventListenState,
     HoverCoalesceEffect, HoverCoalesceEvent, HoverCoalesceState, PendingDisplayTicks,
@@ -121,6 +121,18 @@ fn needs_turn_cleanup_reconciles_pending_shared_and_opened_windows_before_waitin
     assert!(needs_turn_cleanup([TurnCleanupHostFlags { pending_focus_window: true, ..idle }], false, false, false));
     assert!(needs_turn_cleanup([idle], false, true, false));
     assert!(needs_turn_cleanup([idle], false, false, true));
+}
+
+#[test]
+fn only_the_first_cleanup_after_a_turn_that_left_nothing_to_do_is_skipped() {
+    for inputs in 0..32u8 {
+        let [ended, exiting, quitting, retired_gpus, asked] = std::array::from_fn(|bit| (inputs >> bit) & 1 == 1);
+        assert_eq!(
+            skips_cleanup(ended, exiting, quitting, retired_gpus, || asked),
+            inputs == 1,
+            "ended {ended}, exiting {exiting}, quitting {quitting}, retired GPUs {retired_gpus}, asked {asked}",
+        );
+    }
 }
 
 #[test]
