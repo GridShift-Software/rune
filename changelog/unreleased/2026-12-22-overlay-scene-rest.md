@@ -1,0 +1,1 @@
+- A frame of a Windows CPU overlay that only `OverlaySpec::scene_paint` asks for leaves a runtime at rest alone, as a frame only a compositor asks for does on the GPU path. An overlay with a `poll` steps as before.

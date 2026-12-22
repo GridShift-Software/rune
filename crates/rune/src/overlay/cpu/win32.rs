@@ -380,8 +380,8 @@ impl OverlayCore {
         self.note_presented(submitted);
         if let Some(cpu) = self.cpu.as_mut() { cpu.shown_at = Some(submitted); }
         self.dirty = false;
-        self.idle = !again && frame::idle_after(app.rt(), animating, None);
-        self.runtime_idle = self.idle;
+        self.runtime_idle = frame::idle_after(app.rt(), animating, None);
+        self.idle = self.runtime_idle && !again;
         self.pace_cpu_after_present(submitted);
         self.deliver_layered_presented(app, after_ids);
         true
@@ -533,7 +533,10 @@ impl OverlayCore {
         self.backoff_step(crate::window::BackoffEvent::Lapsed);
         self.meter.redraw(true);
         let frame_now = crate::time::now();
-        let (animating, _dt) = frame::step(app, &mut self.clock, frame_now, false);
+        // A frame only the app's own picture asks for (`OverlaySpec::scene_paint`) leaves a runtime
+        // at rest as it is, while what that built last still stands.
+        let runtime_idle = self.runtime_idle && app.rt().build_stands();
+        let animating = frame::step_runtime_core(app, &mut self.clock, frame_now, false, runtime_idle, self.dirty, false).animating;
         let _ = app.rt_mut().take_hold_frame();
         self.reset_frame_hold();
         if let Some(next) = self.take_live_fit_resize(app.rt_mut()) {
@@ -626,8 +629,8 @@ impl OverlayCore {
             }
         }
         self.dirty = false;
-        self.idle = !again && frame::idle_after(app.rt(), animating, None);
-        self.runtime_idle = self.idle;
+        self.runtime_idle = frame::idle_after(app.rt(), animating, None);
+        self.idle = self.runtime_idle && !again;
         self.pace_cpu_after_present(submitted);
         self.deliver_layered_presented(app, after_ids);
         self.open_popup(app);

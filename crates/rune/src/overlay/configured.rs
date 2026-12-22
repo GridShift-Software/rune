@@ -397,8 +397,9 @@ impl<T: 'static> OverlaySpec<T> {
         /// `poll`, with a [`ScenePaint`](crate::ScenePaint) in device pixels. Return true while
         /// something moves, for another frame at the next refresh.
         ///
-        /// Such a frame builds nothing: let `poll` return true only when the view itself changed,
-        /// and start a motion with [`OverlayHandle::redraw`](crate::OverlayHandle::redraw), or with
+        /// Such a frame builds nothing, and without a `poll` it doesn't step the runtime either. Let
+        /// `poll` return true only when the view itself changed, and start a motion with
+        /// [`OverlayHandle::redraw`](crate::OverlayHandle::redraw), or with
         /// `Tx::wake_after(Duration::ZERO)` where there is a `Tx`. A frame drawn for a timer or the
         /// pointer costs next to nothing when the picture is the same and the app says so with
         /// [`ScenePaint::keep`](crate::ScenePaint::keep). The view still gives the overlay its size,

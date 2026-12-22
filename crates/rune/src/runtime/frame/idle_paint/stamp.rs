@@ -76,6 +76,14 @@ impl RuntimeCore {
             && prev.image_layout_gen == self.images.layout_gen()
     }
 
+    /// Whether the last build still says what the elements look like and where their letters are, so
+    /// that a frame which steps nothing (`overlay::frame::rests`) can show it again. A rest or a trim
+    /// may start a page of masks over without marking the view dirty.
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    pub(crate) fn build_stands(&self) -> bool {
+        self.paint.fast.idle_stamp.is_some_and(|stamp| self.idle_stamp_scalars_match(stamp))
+    }
+
     /// Order-independent mix of every scrollport offset/slack/held state and single-line
     /// `input_scroll` offset.
     #[inline]

@@ -811,14 +811,15 @@ fn a_full_atlas_keeps_every_glyph_of_the_frame() {
     }
 }
 
-/// Paints ever new sizes until pages of glyphs have gone, over a runtime that steps in each frame or
-/// rests, and compares what shows with a window that never drew any other.
-fn fill_the_atlas(steps: bool) {
-    fn labelled(page: &Page, _: &mut Cx<Page>) -> El {
-        let (w, h) = page.points();
-        el().size(w, h).child(text("From the view").font(LINE).color(Color::WHITE).absolute(8.0, 8.0))
-    }
-    let line = |size: f32, y: f32| Piece::Words {
+/// A view with a line of its own under the scene.
+fn labelled(page: &Page, _: &mut Cx<Page>) -> El {
+    let (w, h) = page.points();
+    el().size(w, h).child(text("From the view").font(LINE).color(Color::WHITE).absolute(8.0, 8.0))
+}
+
+/// Every letter at one size, to fill the atlas with.
+fn line(size: f32, y: f32) -> Piece {
+    Piece::Words {
         at: [10.0, y],
         width: None,
         wrap: None,
@@ -826,7 +827,12 @@ fn fill_the_atlas(steps: bool) {
         style: TextStyle::new(size, 500.0).lh(130.0),
         words: "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789",
         ink: Color::WHITE,
-    };
+    }
+}
+
+/// Paints ever new sizes until pages of glyphs have gone, over a runtime that steps in each frame or
+/// rests, and compares what shows with a window that never drew any other.
+fn fill_the_atlas(steps: bool) {
     let mut rt = runtime(Page::new(1.0, 1.0, Vec::new()), labelled);
     let before = rt.core_mut().text.atlas.resets();
     let mut frame = SceneFrame::default();
@@ -847,4 +853,29 @@ fn fill_the_atlas(steps: bool) {
         }
     }
     assert!(rt.core_mut().text.atlas.resets() > before, "the atlas never filled up");
+}
+
+/// A rest starts a page of masks over once the last frame drew few of them, the letters of the view with
+/// the others. The frame after has to build, though only the scene asks for it.
+#[test]
+fn a_build_stands_while_its_letters_have_their_place() {
+    let mut rt = runtime(Page::new(1.0, 1.0, Vec::new()), labelled);
+    let (mut frame, mut before, mut after) = (SceneFrame::default(), buffer(), buffer());
+    for size in (20..40u8).rev() {
+        rt.state.pieces = vec![line(f32::from(size), 120.0)];
+        rt.paint_scene(play, &mut frame, WINDOW);
+        assert!(rt.core_mut().build_stands(), "letters the scene adds move none of the view's");
+    }
+    rt.state.pieces.clear();
+    rt.paint_scene(play, &mut frame, WINDOW);
+    pixels_of(&frame.out, rt.core_mut(), &mut CpuPainter::new(1), &mut before);
+    let resets = rt.core_mut().text.atlas.resets();
+    rt.core_mut().rest();
+    assert!(rt.core_mut().text.atlas.resets() > resets, "the page of masks stayed");
+    assert!(!rt.core_mut().build_stands(), "the view's letters have no place");
+    rt.frame(1.0 / 120.0);
+    assert!(rt.core_mut().build_stands());
+    rt.paint_scene(play, &mut frame, WINDOW);
+    pixels_of(&frame.out, rt.core_mut(), &mut CpuPainter::new(1), &mut after);
+    assert_eq!(difference(&before, &after), None);
 }
