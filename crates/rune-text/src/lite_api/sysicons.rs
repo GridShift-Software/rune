@@ -70,6 +70,8 @@ impl TextSystem {
     #[doc(hidden)]
     pub fn icon_quad_facing_scaled_source(&mut self, _icon: &IconSource, _px: u32, _origin: [f32; 2], _facing: Facing, _stroke_scale: f32) -> Option<GlyphQuad> { None }
     #[doc(hidden)]
+    pub fn icon_quad_placed_source(&mut self, _icon: &IconSource, _size: f32, _origin: [f32; 2], _facing: Facing, _stroke_scale: f32) -> Option<GlyphQuad> { None }
+    #[doc(hidden)]
     pub fn icon_quad_sized(&mut self, _icon: &'static Icon, _sized: (u32, f32), _origin: [f32; 2], _facing: Facing) -> Option<GlyphQuad> { None }
     #[doc(hidden)]
     pub fn icon_quad_sized_scaled(&mut self, _icon: &'static Icon, _sized: (u32, f32), _origin: [f32; 2], _facing: Facing, _stroke_scale: f32) -> Option<GlyphQuad> { None }

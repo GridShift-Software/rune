@@ -427,7 +427,7 @@ impl TextSystem {
     pub fn rest(&mut self) -> bool { false }
     pub fn rest_held_only(&mut self) -> bool { false }
     pub fn trim_idle_paragraph_layout(&mut self, _laid: &mut Rc<ParagraphLayout>) -> bool { false }
-    pub fn trim_unused(&mut self) {}
+    pub fn trim_unused(&mut self) -> bool { false }
     pub fn trim_after_view_close(&mut self) -> bool { false }
     pub fn layout_keys(&self) -> rune_core::HashSet<u64> { rune_core::HashSet::default() }
     pub fn keep_prepared<S: BuildHasher>(&mut self, _before: &HashSet<u64, S>, _budget: usize) -> usize { 0 }

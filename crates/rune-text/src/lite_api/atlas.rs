@@ -423,6 +423,8 @@ impl Atlas {
     pub fn refill_gpu_masks(&mut self) {}
     pub fn invalidate_outlines(&mut self) { let _ = self.outlines.invalidate(); }
     pub fn has_gpu_masks(&self) -> bool { false }
+    #[doc(hidden)]
+    pub fn painted_on_cpu(&self) -> bool { self.backing == AtlasBacking::Cpu }
     pub fn has_gpu_masks_on_page(&self, _page: usize) -> bool { false }
     pub fn ensure_cpu_outlines(&mut self) -> bool { false }
     pub fn gpu_fills(&self) -> Vec<(u16, [u32; 4], Vec<u8>)> { Vec::new() }
