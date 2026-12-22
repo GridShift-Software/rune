@@ -359,7 +359,9 @@ impl RuntimeCore {
         self.commit.trim_unused(now_s);
         self.tree.rest(drop_spare, Some(&self.commit.memo));
         self.evict_offscreen_text(text_fill::TRIM_EVICT_VIEWPORTS, std::time::Duration::MAX);
-        self.text.trim_unused();
+        if self.text.trim_unused() {
+            self.forget_placed_text();
+        }
         self.images.trim_unused();
         self.motion.rest(&self.tree.node_index);
         #[cfg(not(target_arch = "wasm32"))]
@@ -371,6 +373,14 @@ impl RuntimeCore {
         self.host.companion.trim_unused(self.commit.commits);
         run_thread_trim_hooks();
         self.note_post_trim_retired_paragraphs();
+    }
+
+    /// Kept paint places text by its atlas slots, and an evicted page has given them up: the next
+    /// frame places all of it anew.
+    fn forget_placed_text(&mut self) {
+        self.paint.keep.cycles.bump_paint();
+        self.paint.keep.invalidate();
+        self.paint.fast.invalidate_idle();
     }
 
     /// Arms a quiet follow-up frame when an out-of-frame trim (`trim_unused` or
@@ -397,9 +407,7 @@ impl RuntimeCore {
         self.prune_path_ids_if_needed();
         self.tree.rest(true, Some(&self.commit.memo));
         if self.text.trim_after_view_close() {
-            self.paint.keep.cycles.bump_paint();
-            self.paint.keep.invalidate();
-            self.paint.fast.invalidate_idle();
+            self.forget_placed_text();
             self.invalidate();
         }
         self.images.trim_unused();
@@ -479,10 +487,11 @@ impl RuntimeCore {
         self.defer_idle_eager_scroll_overscan();
         self.evict_offscreen_text(text_fill::REST_EVICT_VIEWPORTS, std::time::Duration::MAX);
         if self.text.rest_held_only() {
-            self.paint.keep.cycles.bump_paint();
-            self.paint.keep.invalidate();
-            self.paint.fast.invalidate_idle();
-            self.invalidate();
+            self.forget_placed_text();
+            // What the CPU painter presented stays on screen; only a texture is drawn from again.
+            if !self.text.atlas.painted_on_cpu() {
+                self.invalidate();
+            }
         }
         self.trim_idle_node_paragraphs();
         if unseen_budgeted {

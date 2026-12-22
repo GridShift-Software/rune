@@ -160,6 +160,31 @@ impl Atlas {
         }
     }
 
+    /// Rows of masks the CPU painter keeps, however few of them the last frame drew: what the text
+    /// of a page takes in all the places it passes while it moves.
+    const CPU_KEPT_ROWS: u32 = 128;
+
+    /// Starts the CPU painter's page over once most of it is masks of text no longer drawn, or
+    /// drawn elsewhere since: a glyph has up to 16 masks, one for each quarter pixel it was at, and
+    /// `ATLAS_SIZE` rows of room would otherwise fill with those of every page ever shown.
+    /// `true` if it did: the masks still drawn are made again for the next frame.
+    pub(crate) fn reclaim_cpu_page(&mut self) -> bool {
+        let used_rows = self.page_used_rows(0);
+        if !self.painted_on_cpu()
+            || self.page_count() > 1
+            || used_rows <= Self::CPU_KEPT_ROWS
+            || self.has_pending_fills()
+        {
+            return false;
+        }
+        let live = u64::from(self.shelf.live_texels.max(self.shelf.last_active_live_texels()));
+        if live * 8 >= u64::from(used_rows) * u64::from(ATLAS_SIZE) {
+            return false;
+        }
+        self.evict_page(0);
+        true
+    }
+
     /// Reclaims idle overflow pages (`page >= 1`) and sparsely populated idle `page 0` buffers on
     /// `ColdTrim` (`trim_after_view_close`) and `GiveBackUnused` (`rest`).
     ///

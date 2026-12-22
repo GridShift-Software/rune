@@ -232,8 +232,8 @@ impl TextSystem {
     /// and cold offscreen glyph runs (within the active soft byte cap), and trims this thread's
     /// fallback measurer.
     #[doc(hidden)]
-    pub fn trim_unused(&mut self) {
-        let _ = self.trim_caches(TrimMode::ActiveSoft);
+    pub fn trim_unused(&mut self) -> bool {
+        self.trim_caches(TrimMode::ActiveSoft)
     }
 
     /// Explicit post-close cold trim (`Tx::request_cold_trim` / `RuntimeCore::trim_after_view_close`):
@@ -477,7 +477,7 @@ impl TextSystem {
             self.atlas.reclaim_idle_pages()
         } else {
             false
-        };
+        } | self.atlas.reclaim_cpu_page();
         self.atlas.trim_unused();
         if idle_rest && self.color_bytes > crate::atlas::COLOR_GLYPH_IDLE_BUDGET {
             self.evict_unused_color_glyphs(true);

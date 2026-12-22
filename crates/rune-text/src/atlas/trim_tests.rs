@@ -1,5 +1,5 @@
-use crate::TextSystem;
 use crate::atlas::{ATLAS_SIZE, Atlas};
+use crate::{TextSystem, outline};
 
 #[test]
 fn page0_reclaim_min_rows_is_512_and_compacts_512_row_idle_atlas_on_rest() {
@@ -55,4 +55,40 @@ fn page0_below_512_rows_and_dense_512_row_atlas_survive_rest() {
     assert!(!dense.rest(), "dense 512-row idle page 0 (>= 12.5% density) must survive rest()");
     assert_eq!(dense.atlas.page_epoch(0), dense_gen);
     assert!(dense.atlas.page_used_rows(0) >= Atlas::PAGE0_RECLAIM_MIN_ROWS);
+}
+
+#[test]
+fn the_cpu_painters_page_starts_over_once_most_of_its_masks_go_undrawn() {
+    let page_of = |w: u32, h: u32| {
+        let mut ts = TextSystem::default();
+        ts.atlas.outlines.set_support(outline::Support::MasksOnly);
+        ts.atlas.put(w, h, &vec![7u8; (w * h) as usize], 0, 0).expect("a mask on page 0");
+        ts.begin_frame();
+        ts
+    };
+
+    // Few masks stay whatever the last frame drew: a page of text shown again finds its own.
+    let mut few = page_of(16, 100);
+    assert!(!few.trim_unused() && !few.rest());
+    assert!(few.atlas.page_used_rows(0) > 100);
+
+    // Many of which the last frame drew an eighth or more stay too.
+    let mut drawn = page_of(1024, 200);
+    assert!(!drawn.trim_unused() && !drawn.rest());
+
+    // Many it hardly drew go, during an animation as at rest, and with them their rows.
+    for rest in [false, true] {
+        let mut stale = page_of(16, 200);
+        let resets = stale.atlas.resets;
+        assert!(if rest { stale.rest() } else { stale.trim_unused() });
+        assert_eq!((stale.atlas.page_used_rows(0), stale.atlas.cpu_bytes()), (0, 0));
+        assert!(stale.atlas.resets > resets, "whoever kept a slot of the page learns it is gone");
+        assert!(!stale.trim_unused(), "once");
+    }
+
+    // A page a texture follows keeps its own rule.
+    let mut textured = TextSystem::default();
+    textured.atlas.put(16, 200, &[7u8; 16 * 200], 0, 0).expect("a mask on page 0");
+    textured.begin_frame();
+    assert!(!textured.trim_unused());
 }

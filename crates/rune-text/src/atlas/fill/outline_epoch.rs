@@ -140,12 +140,18 @@ impl Atlas {
         }
     }
 
-    /// On the CPU painter a record only fills masks, and the page's CPU copy holds every mask it
-    /// filled: with no fill waiting, nothing reads the records again.
-    fn cpu_records_are_spent(&self) -> bool {
+    /// Whether page 0 is read by the CPU painter and by no texture: outline records only fill
+    /// masks, and the page's CPU copy holds each mask they filled.
+    #[doc(hidden)]
+    pub fn painted_on_cpu(&self) -> bool {
         self.backing == AtlasBacking::Cpu
             && self.outlines.backing() == crate::outline::OutlineBacking::Cpu
             && self.outlines.support() == crate::outline::Support::MasksOnly
+    }
+
+    /// With no fill waiting, nothing on the CPU painter reads the records again.
+    fn cpu_records_are_spent(&self) -> bool {
+        self.painted_on_cpu()
             && self.outline_epoch != OutlineEpochState::Pinned
             && self.outlines.diagram_texels_used() == 0
             && !self.has_pending_fills()
